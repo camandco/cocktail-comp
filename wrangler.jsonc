@@ -1,0 +1,6 @@
+{
+  "name": "cocktail-comp",
+  "main": "worker/worker.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "cocktail-comp" }]
+}

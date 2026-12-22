@@ -17,7 +17,7 @@ var Engine = (function () {
   function bad(msg, extra) { var e = new Error(msg); e.user = true; if (extra) e.extra = extra; throw e; }
   function text(v, max) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); }
   function lines(v, max) { return String(v == null ? '' : v).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, max); }
-  function picture(v) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) || v.length > 2000000) bad('That photo could not be used. Try another one.'); return v; }
+  function picture(v) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) || v.length > 1800000) bad('That photo could not be used. Try another one.'); return v; }
   function find(a, id) { for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function round1(n) { return Math.round(n * 10) / 10; }
 
@@ -263,161 +263,73 @@ var Engine = (function () {
   return { handle: handle, empty: empty, GLASSES: GLASSES };
 })();
 // ---------------------------------------------------------------------------
-// Google side: saves the game, copies it to a Google Sheet, and keeps the photos in Google Drive.
-// The Sheet ("NYE Cocktail Comp") is created in your Drive on first use.
-// The last column of each tab is a backup of the game. It is scrambled on
-// purpose, so opening the Sheet does not spoil anyone's ingredient.
+// Cloudflare side. The whole game is one row in a D1 database, and each photo
+// is a row of its own. worker.js is built from engine.js and this file.
 // ---------------------------------------------------------------------------
-var TABS = {
-  party: ['Party', 'Code', 'Status'],
-  players: ['Name', 'Glass', 'Has drawn'],
-  drinks: ['Maker', 'Cocktail', 'About', 'Recipe', 'Status', 'Ingredient'],
-  votes: ['Drink by', 'Voter', 'Taste', 'Looks', 'Creativity', 'Guess'],
-  wall: ['Added by', 'Caption', 'Photo']
-};
-var READS = { state: 1, peek: 1, photos: 1 };
+const HEADERS = { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+const reply = o => new Response(JSON.stringify(o), { headers: HEADERS });
+const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 
-function doGet() { return reply({ ok: true, message: 'The cocktail comp backend is running.' }); }
-
-function doPost(e) {
-  try {
-    var req = JSON.parse(e.postData.contents);
-    if (req.action === 'sync') return reply(sync(req));
-    if (READS[req.action]) {
-      var hit = CacheService.getScriptCache().get('db');
-      return reply(Engine.handle(hit ? JSON.parse(hit) : locked(load), req, ctx));
+async function run(DB, req) {
+  // Two people can save at the same moment. The version number makes sure neither overwrites the other.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const row = await DB.prepare('SELECT data, version FROM game WHERE id = 1').first();
+    const db = row ? JSON.parse(row.data) : Engine.empty(), before = JSON.stringify(db), extra = [];
+    let fails = 0;
+    if (req.action === 'login') {
+      const p = await DB.prepare('SELECT count(*) AS n FROM wrong_pins WHERE player = ? AND at > ?').bind(String(req.id), Date.now() - 60000).first();
+      fails = p.n;
     }
-    return reply(locked(function () {
-      var db = load(), out = Engine.handle(db, req, ctx);
-      store(db);
+    const ctx = {
+      id: newId, random, now: () => Date.now(),
+      blocked: () => fails >= 5,
+      fail: id => extra.push(DB.prepare('INSERT INTO wrong_pins (player, at) VALUES (?, ?)').bind(id, Date.now())),
+      savePhoto: data => { const id = newId() + newId(); extra.push(DB.prepare('INSERT INTO photos (id, data) VALUES (?, ?)').bind(id, data)); return id; },
+      removePhoto: id => extra.push(DB.prepare('DELETE FROM photos WHERE id = ?').bind(id)),
+      loadPhoto: id => id // filled in below
+    };
+    let out;
+    try { out = Engine.handle(db, req, ctx); }
+    catch (e) { if (req.action === 'login' && extra.length) await DB.batch(extra); throw e; }
+    if (out.photos) {
+      const ids = Object.keys(out.photos);
+      if (ids.length) {
+        const got = await DB.batch(ids.map(id => DB.prepare('SELECT data FROM photos WHERE id = ?').bind(id)));
+        ids.forEach((id, i) => { if (got[i].results[0]) out.photos[id] = got[i].results[0].data; else delete out.photos[id]; });
+      }
       return out;
-    }));
-  } catch (err) {
-    if (!err.user) console.error(err.stack || err);
-    var o = { ok: false, error: err.user ? err.message : 'Something went wrong. Please try again.' };
-    if (err.extra) for (var k in err.extra) o[k] = err.extra[k];
-    return reply(o);
+    }
+    const after = JSON.stringify(db);
+    if (after === before) return out;
+    if (req.action === 'reset') extra.push(DB.prepare('DELETE FROM photos'), DB.prepare('DELETE FROM wrong_pins'));
+    const saved = row
+      ? await DB.prepare('UPDATE game SET data = ?, version = version + 1 WHERE id = 1 AND version = ?').bind(after, row.version).run()
+      : await DB.prepare('INSERT OR IGNORE INTO game (id, data, version) VALUES (1, ?, 1)').bind(after).run();
+    if (!saved.meta.changes) continue; // someone else saved first, so try again on top of theirs
+    if (extra.length) await DB.batch(extra);
+    return out;
   }
+  throw new Error('Too many saves at once');
 }
 
-// The game is saved in script properties, because writing to a Sheet takes seconds.
-// Phones ask for a sync a few seconds after each change, which copies everything to the Sheet.
-function sync(req) {
-  var lock = LockService.getUserLock(); // not the script lock, so nobody waits for the Sheet
-  lock.waitLock(25000);
-  try {
-    var db = load();
-    if (db.party) Engine.handle(db, { action: 'state', token: req.token }, ctx); // players only
-    save(db); SpreadsheetApp.flush();
-  } finally { lock.releaseLock(); }
-  return { ok: true };
-}
-
-// Run this once from the editor to give permission and create the Sheet.
-function setup() { folder(); console.log('Ready. Your Sheet: ' + book().getUrl()); }
-
-function reply(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-
-function locked(fn) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try { return fn(); } finally { lock.releaseLock(); }
-}
-
-var ctx = {
-  id: function () { return Utilities.getUuid().replace(/-/g, '').slice(0, 12); },
-  random: Math.random,
-  now: function () { return Date.now(); },
-  blocked: function (id) { return Number(CacheService.getScriptCache().get('pin' + id) || 0) >= 5; },
-  fail: function (id) { var c = CacheService.getScriptCache(); c.put('pin' + id, String(Number(c.get('pin' + id) || 0) + 1), 60); },
-  savePhoto: function (dataUrl, who) {
-    var bytes = Utilities.base64Decode(dataUrl.split(',')[1]);
-    return folder().createFile(Utilities.newBlob(bytes, 'image/jpeg', who + '.jpg')).getId();
-  },
-  removePhoto: function (id) { DriveApp.getFileById(id).setTrashed(true); },
-  loadPhoto: function (id) { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(id).getBlob().getBytes()); }
+export default {
+  async fetch(request, env) {
+    if (request.method !== 'POST') return reply({ ok: true, message: 'The cocktail comp backend is running.' });
+    try {
+      const req = JSON.parse(await request.text());
+      try { return reply(await run(env.DB, req)); }
+      catch (e) {
+        if (!/no such table/.test(e.message)) throw e;
+        await env.DB.batch([ // first ever visit
+          env.DB.prepare('CREATE TABLE IF NOT EXISTS game (id INTEGER PRIMARY KEY, data TEXT NOT NULL, version INTEGER NOT NULL)'),
+          env.DB.prepare('CREATE TABLE IF NOT EXISTS photos (id TEXT PRIMARY KEY, data TEXT NOT NULL)'),
+          env.DB.prepare('CREATE TABLE IF NOT EXISTS wrong_pins (player TEXT NOT NULL, at INTEGER NOT NULL)')]);
+        return reply(await run(env.DB, req));
+      }
+    } catch (err) {
+      if (!err.user) console.error(err.stack || err);
+      return reply({ ok: false, error: err.user ? err.message : 'Something went wrong. Please try again.', ...(err.extra || {}) });
+    }
+  }
 };
-
-var CHUNK = 2800; // a property holds 9 KB, and one character can take 3 bytes
-
-function store(db) {
-  var props = PropertiesService.getScriptProperties(), s = JSON.stringify(db), o = {}, n = Math.ceil(s.length / CHUNK);
-  for (var i = 0; i < n; i++) o['db' + i] = s.substr(i * CHUNK, CHUNK);
-  o.dbCount = String(n);
-  var cache = CacheService.getScriptCache();
-  cache.remove('db');
-  props.setProperties(o);
-  try { cache.put('db', s, 21600); } catch (e) { /* too big for the cache: load() reads the properties instead */ }
-}
-
-function load() {
-  var cache = CacheService.getScriptCache(), hit = cache.get('db');
-  if (hit) return JSON.parse(hit);
-  var all = PropertiesService.getScriptProperties().getProperties(), s = '';
-  if (!all.dbCount) return fromSheet();
-  for (var i = 0; i < Number(all.dbCount); i++) s += all['db' + i];
-  try { cache.put('db', s, 21600); } catch (e) {}
-  return JSON.parse(s);
-}
-
-function book() {
-  var props = PropertiesService.getScriptProperties(), id = props.getProperty('sheet');
-  if (id) return SpreadsheetApp.openById(id);
-  var ss = SpreadsheetApp.create('NYE Cocktail Comp');
-  Object.keys(TABS).forEach(function (t, i) {
-    var sh = i ? ss.insertSheet(t) : ss.getSheets()[0].setName(t);
-    sh.getRange(1, 1, 1, TABS[t].length + 1).setValues([TABS[t].concat('App data (do not edit)')]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-  });
-  props.setProperty('sheet', ss.getId());
-  return ss;
-}
-
-function folder() {
-  var props = PropertiesService.getScriptProperties(), id = props.getProperty('folder');
-  if (id) return DriveApp.getFolderById(id);
-  var f = DriveApp.createFolder('NYE Cocktail Comp photos');
-  props.setProperty('folder', f.getId());
-  return f;
-}
-
-function pack(o) { return Utilities.base64Encode(JSON.stringify(o), Utilities.Charset.UTF_8); }
-function unpack(s) { return JSON.parse(Utilities.newBlob(Utilities.base64Decode(s)).getDataAsString('UTF-8')); }
-function rowsOf(db, t) { return t === 'party' ? (db.party ? [db.party] : []) : db[t]; }
-
-// Only used when nothing has been saved in the properties yet.
-function fromSheet() {
-  var ss = book(), db = Engine.empty();
-  Object.keys(TABS).forEach(function (t) {
-    var sh = ss.getSheetByName(t), n = sh.getLastRow() - 1;
-    if (n < 1) return;
-    var rows = sh.getRange(2, TABS[t].length + 1, n, 1).getValues()
-      .filter(function (r) { return r[0]; }).map(function (r) { return unpack(r[0]); });
-    if (t === 'party') db.party = rows[0] || null; else db[t] = rows;
-  });
-  return db;
-}
-
-function save(db) {
-  var ss = book();
-  var person = {}, item = {};
-  db.players.forEach(function (p) { person[p.id] = p; });
-  if (db.party) db.party.hat.forEach(function (h) { item[h.id] = h.name; });
-  var name = function (id) { return person[id] ? person[id].name : ''; };
-  var show = {
-    party: function (p) { return [p.name, p.code, p.phase]; },
-    players: function (p) { return [p.name, p.glass, p.ingredient ? 'yes' : 'no']; },
-    drinks: function (d) { return [name(d.id), d.name, d.about, d.status === 'revealed' ? d.recipe : d.recipe ? 'secret' : '', d.status, d.status === 'revealed' ? item[person[d.id].ingredient] : 'secret']; },
-    votes: function (v) { return [name(v.drink), name(v.by), v.taste, v.looks, v.creativity, item[v.guess]]; },
-    wall: function (w) { return [name(w.by), w.caption, 'https://drive.google.com/file/d/' + w.photo]; }
-  };
-  Object.keys(TABS).forEach(function (t) {
-    var rows = rowsOf(db, t);
-    var sh = ss.getSheetByName(t), wide = TABS[t].length + 1, last = sh.getLastRow();
-    if (rows.length) sh.getRange(2, 1, rows.length, wide).setValues(rows.map(function (r) {
-      // The apostrophe makes Sheets treat what people type as text, never as a formula.
-      return show[t](r).map(function (c) { return typeof c === 'string' ? "'" + c : c; }).concat(pack(r));
-    }));
-    if (last > rows.length + 1) sh.getRange(rows.length + 2, 1, last - rows.length - 1, wide).clearContent();
-  });
-}

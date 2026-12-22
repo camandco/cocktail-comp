@@ -1,3 +1,3 @@
 #!/bin/sh
-# Rebuilds the script you paste into Google Apps Script. Run after changing engine.js or backend/glue.gs.
-cd "$(dirname "$0")" && cat engine.js backend/glue.gs > backend/Code.gs
+# Rebuilds the backend. Run after changing engine.js or worker/glue.js, then deploy it.
+cd "$(dirname "$0")" && cat engine.js worker/glue.js > worker/worker.js

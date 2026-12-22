@@ -17,7 +17,7 @@ var Engine = (function () {
   function bad(msg, extra) { var e = new Error(msg); e.user = true; if (extra) e.extra = extra; throw e; }
   function text(v, max) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); }
   function lines(v, max) { return String(v == null ? '' : v).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, max); }
-  function picture(v) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) || v.length > 2000000) bad('That photo could not be used. Try another one.'); return v; }
+  function picture(v) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) || v.length > 1800000) bad('That photo could not be used. Try another one.'); return v; }
   function find(a, id) { for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function round1(n) { return Math.round(n * 10) / 10; }
 
@@ -42,6 +42,14 @@ var Engine = (function () {
     var left = db.party.hat.filter(function (h) { return taken.indexOf(h.id) < 0; });
     if (!left.length) bad('The hat is empty. Ask the host to add more ingredients.');
     p.ingredient = left[Math.floor(ctx.random() * left.length)].id;
+  }
+
+  function details(mine, me, req, ctx) {
+    mine.name = text(req.name, 40); mine.about = text(req.about, 160);
+    if (req.recipe != null) mine.recipe = lines(req.recipe, 800);
+    if (req.photo) {
+      mine.photo = ctx.savePhoto(picture(req.photo), me.name + ' cocktail');
+    }
   }
 
   function guessPoints(db, guessId, maker) {
@@ -176,11 +184,7 @@ var Engine = (function () {
         if (mine.status !== 'mixing') bad('Too late to swap, your drink is out.');
         draw(db, me, ctx); me.swapped = true; break;
       case 'drink':
-        mine.name = text(req.name, 40); mine.about = text(req.about, 160);
-        if (req.recipe != null) mine.recipe = lines(req.recipe, 800);
-        if (req.photo) {
-          mine.photo = ctx.savePhoto(picture(req.photo), me.name + ' cocktail');
-        }
+        details(mine, me, req, ctx);
         break;
       case 'recipe': mine.recipe = lines(req.recipe, 800); break;
       case 'wallAdd':
@@ -197,6 +201,7 @@ var Engine = (function () {
         ctx.removePhoto(w.photo); ctx.removePhoto(w.thumb); break;
       case 'serve':
         if (!me.ingredient) bad('Draw your ingredient first.');
+        if (mine.status === 'mixing' && req.name != null) details(mine, me, req, ctx);
         if (!mine.name) bad('Give your cocktail a name first.');
         if (mine.status !== 'mixing') bad('Your drink is already out.');
         var live = db.drinks.filter(function (d) { return d.status === 'live'; })[0];

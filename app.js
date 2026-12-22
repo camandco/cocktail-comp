@@ -27,7 +27,6 @@ function api(req) {
     try { var r = JSON.parse(JSON.stringify(Engine.handle(demoDb, req, demoCtx()))); ok(r); } catch (e) { no(Object.assign(e, e.extra)); }
   });
   var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 40000);
-  // Sent as plain text on purpose: Google Apps Script cannot answer a JSON preflight request.
   return fetch(API_URL, { method: 'POST', body: JSON.stringify(req), signal: stop.signal }).then(function (r) { return r.json(); })
     .catch(function () { throw new Error('No signal. Check your connection and try again.'); })
     .then(function (r) { if (!r.ok) throw Object.assign(new Error(r.error), r); return r; })
@@ -38,16 +37,19 @@ function take(r) {
   if (r.token) { token = r.token; if (!DEMO) store.set('token', token); }
   if (r.state) {
     var was = S && S.party.phase, changed = JSON.stringify(r.state) !== JSON.stringify(S);
+    if (S && photos.local) { var n = by(r.state.drinks, r.state.me.id); if (n.photo && D(S.me.id) && D(S.me.id).photo === 'local') { keep(n.photo, photos.local); delete photos.local; } }
     S = r.state; keepCode(S.party.code);
     if (S.party.phase === 'done' && was !== 'done') { step = was ? 0 : 99; if (was) { tab = 'scores'; runFinale(); } }
     return changed;
   }
 }
-function act(req, done) {
+// "guess" shows the result at once. If the backend says no, everything goes back to how it was.
+function act(req, done, guess) {
   if (busy) return;
-  busy = true; draw(true);
+  var undo = guess && { S: JSON.stringify(S), F: Object.assign({}, F), tab: tab };
+  busy = true; if (guess) { guess(); done(); done = null; } draw(true);
   api(req).then(function (r) { busy = false; take(r); if (done) done(); draw(true); })
-    .catch(function (e) { busy = false; if (e.signedOut) signOut(); toast(e.message); draw(true); });
+    .catch(function (e) { busy = false; if (undo) { S = JSON.parse(undo.S); F = undo.F; tab = undo.tab; saveForm(); } if (e.signedOut) signOut(); toast(e.message); draw(true); });
 }
 function poll() {
   if (DEMO || busy || !token || document.hidden) return;
@@ -294,30 +296,49 @@ function draw(force) {
 
 /* ---------- actions ---------- */
 function go(t) { tab = t; big = null; armed = ''; draw(true); scrollTo(0, 0); }
-function saveDrink(then) {
-  var d = D(S.me.id);
-  act({ action: 'drink', name: F.name2 == null ? d.name : F.name2, about: F.about == null ? d.about : F.about, recipe: F.recipe == null ? d.recipe : F.recipe, photo: F.photo || '' }, function () { delete F.recipe; delete F.name2; delete F.about; delete F.photo; saveForm(); if (then) setTimeout(then, 0); else toast('Saved'); });
+function saveDrink(serve) {
+  var d = D(S.me.id), pic1 = F.photo, req = { action: serve ? 'serve' : 'drink', name: F.name2 == null ? d.name : F.name2, about: F.about == null ? d.about : F.about, recipe: F.recipe == null ? d.recipe : F.recipe, photo: F.photo || '' };
+  if (!req.name.trim() && serve) return toast('Give your cocktail a name first.');
+  act(req, function () {
+    ['recipe', 'name2', 'about', 'photo'].forEach(function (k) { delete F[k]; }); saveForm();
+    if (serve) { tab = 'bar'; setTimeout(function () { scrollTo(0, 0); }, 0); }
+    toast(serve ? 'Your drink is on the bar' : 'Saved');
+  }, function () {
+    var m = D(S.me.id); m.name = req.name; m.about = req.about; m.recipe = req.recipe;
+    if (pic1) { photos.local = pic1; m.photo = 'local'; }
+    if (serve) m.status = 'live';
+  });
 }
 var A = {
   tab: function (e) { go(e.v); }, retry: function () { door = null; draw(true); knock(); },
   arm: function (e) { armed = e.k; draw(true); clearTimeout(A.t); A.t = setTimeout(function () { if (armed) { armed = ''; draw(); } }, 4000); },
   who: function (e) { F.who = e.v || ''; F.pin = ''; draw(true); }, glass: function (e) { F.glass = e.v; draw(true); },
   draw: function () {
+    if (busy) return;
     shaking = true; draw(true);
-    setTimeout(function () { shaking = false; act({ action: 'draw' }, function () { fresh = true; }); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1500);
+    // Ask for the ingredient while the hat is still shaking.
+    var pause = new Promise(function (ok) { setTimeout(ok, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1500); });
+    busy = true;
+    Promise.all([api({ action: 'draw' }), pause]).then(function (r) { busy = shaking = false; take(r[0]); fresh = true; draw(true); })
+      .catch(function (e) { busy = shaking = false; if (e.signedOut) signOut(); toast(e.message); draw(true); });
   },
   swap: function () { act({ action: 'swap' }, function () { fresh = true; toast('Swapped. Hold to peek.'); }); },
   score: function (e) { F.vote[e.c] = Number(e.v); saveForm(); draw(true); }, guess: function (e) { F.vote.guess = e.v; saveForm(); draw(true); },
   edit: function () { F.editing = true; draw(true); },
-  vote: function (e) { act(Object.assign({ action: 'vote', drink: e.v }, F.vote, { id: undefined }), function () { F.editing = false; F.vote = null; saveForm(); toast('Vote locked in'); }); },
-  serve: function () { saveDrink(function () { act({ action: 'serve' }, function () { tab = 'bar'; toast('Your drink is on the bar'); setTimeout(function () { scrollTo(0, 0); }, 0); }); }); },
+  vote: function (e) {
+    var v = F.vote, ready = v.taste && v.looks && v.creativity;
+    if (!ready || !v.guess) return toast(ready ? 'Pick your guess for the secret ingredient.' : 'Score taste, looks and creativity first.');
+    act(Object.assign({ action: 'vote', drink: e.v }, v, { id: undefined }), function () { F.editing = false; F.vote = null; saveForm(); toast('Vote locked in'); },
+      function () { var d = D(e.v); d.mine = { taste: v.taste, looks: v.looks, creativity: v.creativity, guess: v.guess }; if (d.voted.indexOf(S.me.id) < 0) d.voted.push(S.me.id); });
+  },
+  serve: function () { saveDrink(true); },
   unserve: function (e) { act({ action: 'unserve', drink: e.v }); },
   reveal: function (e) { act({ action: 'reveal', drink: e.v }, function () { party_(); }); },
   finish: function () { act({ action: 'finish' }); }, reopen: function () { act({ action: 'reopen' }); }, reset: function () { act({ action: 'reset' }, function () { tab = 'bar'; }); },
   kick: function (e) { act({ action: 'kick', id: e.v }); }, hatRemove: function (e) { act({ action: 'hatRemove', id: e.v }); },
   album: function (e) { album = e.v; draw(true); }, open: function (e) { big = e.v; draw(true); }, close: function () { big = null; draw(true); },
   step: function (e) { var i = S.wall.map(function (w) { return w.id; }).indexOf(big), n = S.wall.length; big = S.wall[(i + Number(e.v) + n) % n].id; draw(true); },
-  wallRemove: function (e) { act({ action: 'wallRemove', id: e.v }, function () { big = null; toast('Photo removed'); }); },
+  wallRemove: function (e) { act({ action: 'wallRemove', id: e.v }, function () { big = null; toast('Photo removed'); }, function () { S.wall = S.wall.filter(function (w) { return w.id !== e.v; }); }); },
   save: function () {
     var w = by(S.wall, big), data = photos[w.photo]; if (!data) return toast('Still loading, one moment.');
     var raw = atob(data.split(',')[1]), u = new Uint8Array(raw.length); for (var i = 0; i < raw.length; i++) u[i] = raw.charCodeAt(i);
@@ -424,7 +445,7 @@ else if (token) { draw(true); api({ action: 'state' }).then(function (r) { take(
 else { draw(true); knock(); }
 A.retry = function () { if (token) location.reload(); else { door = null; draw(true); knock(); } };
 setInterval(function () { var c = $('#clock'); if (c) c.textContent = clock(); }, 1000);
-setInterval(poll, 6000);
+setInterval(poll, 4000);
 document.addEventListener('visibilitychange', poll);
 if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(function () {});
 })();

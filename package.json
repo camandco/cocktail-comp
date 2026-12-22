@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"test":"sh build.sh && node --test test/game.test.js","dev":"sh build.sh && node test/server.js"},"devDependencies":{"miniflare":"^4.20260730.0"}}
