@@ -36,6 +36,7 @@ function take(r) {
   if (r.signedOut) return signOut();
   if (r.token) { token = r.token; if (!DEMO) store.set('token', token); }
   if (r.state) {
+    tint(r.state.players);
     var was = S && S.party.phase, changed = JSON.stringify(r.state) !== JSON.stringify(S);
     if (S && photos.local) { var n = by(r.state.drinks, r.state.me.id); if (n.photo && D(S.me.id) && D(S.me.id).photo === 'local') { keep(n.photo, photos.local); delete photos.local; } }
     S = r.state; keepCode(S.party.code);
@@ -63,7 +64,7 @@ function keepCode(c) {
   if (new URLSearchParams(location.search).get('party') !== c) history.replaceState(null, '', '?party=' + c);
 }
 function knock() {
-  api({ action: 'peek', code: code }).then(function (r) { door = r; if (r.valid) keepCode(code); draw(true); })
+  api({ action: 'peek', code: code }).then(function (r) { tint(r.players); door = r; if (r.valid) keepCode(code); draw(true); })
     .catch(function (e) { door = { error: e.message }; draw(true); });
 }
 function saveForm() { if (!DEMO) { var f = Object.assign({}, F); delete f.photo; delete f.pin; store.set('form', f); } }
@@ -71,31 +72,39 @@ function saveForm() { if (!DEMO) { var f = Object.assign({}, F); delete f.photo;
 /* ---------- small helpers ---------- */
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 function by(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
-function P(id) { return by(S.players, id) || { name: 'Someone', color: '#C9C3E8', glass: 'martini' }; }
+function P(id) { return by(S.players, id) || { name: 'Someone', color: '#D5DFDA', glass: 'martini' }; }
 function D(id) { return by(S.drinks, id); }
 function ing(id) { var h = by(S.party.hat, id); return h ? h.name : '?'; }
 function names(ids) { var n = ids.map(function (i) { return esc(P(i).name); }); return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]; }
 function toast(m) { var t = $('#toast'); t.textContent = m; t.className = 'show'; clearTimeout(toast.t); toast.t = setTimeout(function () { t.className = ''; }, 3200); }
-var SHAPES = {
-  martini: ['M13.5 16H34.5L24 27Z', 'M8 10H40L24 27ZM24 27V41M15 41H33'],
-  coupe: ['M9 16H39C37 23 31 26 24 26S11 23 9 16Z', 'M8 12H40C40 22 33 26 24 26S8 22 8 12ZM24 26V41M15 41H33'],
-  highball: ['M14.6 17H33.4L32 41H16Z', 'M14 7H34L32 41H16Z'],
-  rocks: ['M11.2 25H36.8L35 40H13Z', 'M10 16H38L35 40H13Z'],
-  flute: ['M17.7 13H30.3C30.6 20 29 26.5 24 28C19 26.5 17.4 20 17.7 13Z', 'M18 6H30C31 18 30 26 24 28C18 26 17 18 18 6ZM24 28V41M17 41H31'],
-  hurricane: ['M19 20H29C29 24 33 26 33 31C33 36 28 37 24 37S15 36 15 31C15 26 19 24 19 20Z', 'M16 6H32C32 14 29 16 29 20C29 24 33 26 33 31C33 36 28 37 24 37S15 36 15 31C15 26 19 24 19 20C19 16 16 14 16 6ZM24 37V42M16 42H32']
+// Saved games store the first colour of each pair. The second is what the app shows.
+var TINT = { '#F5C451': '#FF7A3D', '#FF7A9C': '#F5B83D', '#7FE0D0': '#8FD6B4', '#B79CFF': '#FF8F8A', '#FF9D5C': '#86B8F7', '#B7E36A': '#C9DB4F', '#7CC4FF': '#C4A6F0', '#F49BE8': '#F6B6D2' };
+function tint(list) { (list || []).forEach(function (p) { p.color = TINT[p.color] || p.color; }); }
+// Each glass: the drink, the glass itself, then its garnish.
+var GLASS = {
+  martini: ['M20.600 28H79.400L50 62Z', 'M12 18H88L50 62ZM50 62V108M30 108H70', '<path d="M30 4L66 46"/><circle cx="46" cy="22.700" r="7" fill="#C9DB4F"/><circle cx="57" cy="35.500" r="7" fill="#C9DB4F"/>'],
+  coupe: ['M12.500 32H87.500C83 49 68 58 50 58S17 49 12.500 32Z', 'M10 22H90C90 46 72 58 50 58S10 46 10 22ZM50 58V108M30 108H70', '<path d="M42 26C43 14 52 7 62 5"/><circle cx="41" cy="32" r="8" fill="#E5432D"/>'],
+  highball: ['M26.900 34H73.100L70 108H30Z', 'M26 14H74L70 108H30Z', '<path d="M52 92L62 0"/><circle cx="76" cy="17" r="14" fill="#F5B83D"/><path d="M76 3V31M62 17H90M66 7L86 27M86 7L66 27" stroke-width="1.6"/>'],
+  rocks: ['M17.900 66H82.100L78 108H22Z', 'M16 44H84L78 108H22Z', '<path d="M34 60L58 53L65 77L41 84Z" fill="#fff"/><path d="M60 50C64 30 80 28 90 36C84 42 74 44 70 54Z" fill="#FF7A3D"/>'],
+  flute: ['M35.300 22H64.700C65.500 44 62 59 50 64C38 59 34.500 44 35.300 22Z', 'M36 8H64C66 40 64 58 50 64C36 58 34 40 36 8ZM50 64V108M34 108H66', '<g><circle cx="46" cy="50" r="2"/><circle cx="54" cy="42" r="2.500"/><circle cx="46" cy="33" r="3"/></g>'],
+  hurricane: ['M35.200 31.300H64.800C62.800 35.500 62 39.700 62 44C62 56 74 62 74 78C74 92 62 98 50 98S26 92 26 78C26 62 38 56 38 44C38 39.700 37.200 35.500 35.200 31.300Z', 'M30 12C31 28 38 32 38 44C38 56 26 62 26 78C26 92 38 98 50 98S74 92 74 78C74 62 62 56 62 44C62 32 69 28 70 12ZM50 98V108M34 108H66', '<path d="M52 34L72 2"/><path d="M52 2C60 -10 86 -4 90 16Z" fill="#FF8F8A"/><path d="M71 7L66 -4M71 7L79 0" stroke-width="1.6"/>']
 };
-function glass(p, size, hollow) {
-  var s = SHAPES[p.glass] || SHAPES.martini;
-  return '<svg class="glass" aria-hidden="true" width="' + size + '" height="' + size + '" viewBox="0 0 48 48">' +
-    (hollow ? '' : '<path d="' + s[0] + '" fill="' + p.color + '"/>') +
-    '<path d="' + s[1] + '" fill="none" stroke="#F4F1FF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+function glass(p, size, hollow, onColor) {
+  var g = GLASS[p.glass] || GLASS.martini, w = size < 50 ? 5 : size < 100 ? 3.4 : 2.4;
+  return '<svg class="glass" aria-hidden="true" width="' + size + '" height="' + size * 1.24 + '" viewBox="0 -12 100 124">' +
+    (hollow ? '' : '<path d="' + g[0] + '" fill="' + (onColor ? '#fff" fill-opacity=".5' : p.color) + '"/>') +
+    '<g stroke-width="' + w + '" stroke-linejoin="round" stroke-linecap="round" stroke="#0B3B2C" fill="none"><path d="' + g[1] + '"/>' + (hollow || size < 50 ? '' : g[2]) + '</g></svg>';
 }
+// Big headings shrink just enough for their longest word to fit beside the glass.
+function fit(text, max) { var long = Math.max.apply(null, String(text).split(' ').map(function (w) { return w.length; })); return ' style="font-size:' + Math.max(26, Math.min(max, Math.floor(400 / long))) + 'px"'; }
+// The block of drink colour at the top of a screen.
+function field(p, inner, cls) { return '<header class="field ' + (cls || '') + '" style="--c:' + p.color + '">' + (p.glass ? glass(p, 190, false, true) : '') + inner + '</header>'; }
 function icon(d) { return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>'; }
 function btn(label, a, cls, extra) { return '<button class="btn ' + (cls || '') + '" data-a="' + a + '" ' + (extra || '') + (busy ? ' disabled' : '') + '>' + label + '</button>'; }
 // Asks "sure?" by changing the button on the first tap.
 function sure(label, ask, a, extra) { var k = a + (extra || ''); return armed === k ? btn(ask, a, 'hot', extra) : btn(label, 'arm', 'alt', 'data-k="' + esc(k) + '"'); }
 function photo(d) {
-  if (!d.photo) return '<div class="nophoto">' + glass(P(d.id), 110) + '</div>';
+  if (!d.photo) return '';
   return pic(d.photo, 'photo', d.name || 'Cocktail') || '<div class="nophoto soft sm">Loading photo...</div>';
 }
 // Photos come from the backend in batches, and are kept on the phone so they only download once.
@@ -120,134 +129,142 @@ function clock() {
   var s = Math.floor((new Date(2027, 0, 1) - Date.now()) / 1000);
   if (s <= 0) return 'Happy New Year!';
   var d = Math.floor(s / 86400), z = function (n) { return ('0' + n).slice(-2); };
-  return (d ? d + 'd ' : '') + z(Math.floor(s / 3600) % 24) + ':' + z(Math.floor(s / 60) % 60) + ':' + z(s % 60);
+  return (d ? d + (d > 1 ? ' days ' : ' day ') : '') + z(Math.floor(s / 3600) % 24) + ':' + z(Math.floor(s / 60) % 60) + ':' + z(s % 60) + ' to midnight';
 }
 
 /* ---------- screens ---------- */
 function signIn() {
-  var top = '<div class="col"><h1>Mystery<br>Ingredient<br><span class="pink">Cocktail Comp</span></h1><p class="soft">Draw a secret ingredient. Make a cocktail with it. See who can taste what it is.</p></div>';
-  if (!door) return '<main>' + top + '<p class="soft">Opening the bar...</p></main>';
-  if (door.error) return '<main>' + top + '<div class="card"><p>' + esc(door.error) + '</p>' + btn('Try again', 'retry') + '</div></main>';
-  if (door.exists && !door.valid) return '<main>' + top + '<form class="card" data-f="code"><label>Party code' +
+  var top = field({ color: '#FF7A3D', glass: F.glass || 'martini' }, '<h1 style="font-size:min(42px,10.7vw)">Mystery ingredient cocktail comp</h1>', 'winner'), open = '<main>' + top + '<div class="body">';
+  if (!door) return open + '<p class="soft">Opening the bar...</p></div></main>';
+  if (door.error) return open + '<section><p>' + esc(door.error) + '</p>' + btn('Try again', 'retry') + '</section></div></main>';
+  if (door.exists && !door.valid) return open + '<form data-f="code"><label>Party code' +
     '<input class="code" name="code" maxlength="4" autocomplete="off" autocapitalize="characters" value="' + esc(F.code) + '"></label>' +
-    (code ? '<p class="pink sm">That code did not work. Check it with the host.</p>' : '<p class="soft sm">The host has it. It is also in the invite link.</p>') + '<button class="btn">Go to the party</button></form></main>';
+    (code ? '<p class="err">That code did not work. Check it with the host.</p>' : '<p class="soft">Ask the host for it, or open the invite link they sent.</p>') + '<button class="btn">Go to the party</button></form></div></main>';
   var who = F.who && by(door.players || [], F.who);
   var pin = '<label>' + (who ? 'Your PIN' : 'Choose a 4 digit PIN') + '<input name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value="' + esc(F.pin) + '">' + '</label>';
-  if (who) return '<main>' + top + '<form class="card" data-f="login"><div class="row">' + glass(who, 44) + '<h2>Hi ' + esc(who.name) + '</h2></div>' + pin +
-    '<button class="btn"' + (busy ? ' disabled' : '') + '>Sign in</button><button type="button" class="link" data-a="who">That is not me</button></form></main>';
+  if (who) return '<main>' + field(who, '<h1' + fit(who.name, 56) + '>Hi ' + esc(who.name) + '</h1>', 'winner') + '<div class="body"><form data-f="login">' + pin +
+    '<button class="btn"' + (busy ? ' disabled' : '') + '>Sign in</button><button type="button" class="link" data-a="who">I am not ' + esc(who.name) + '</button></form></div></main>';
   var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  return '<main>' + top + (standalone || DEMO ? '' : '<p class="soft sm">Tip: add this page to your home screen first, then join from there. ' + installHow() + '</p>') +
-    '<form class="card" data-f="' + (door.exists ? 'join' : 'create') + '"><h2>' + (door.exists ? 'Join the party' : 'Set up the party') + '</h2>' +
-    (door.exists ? '' : '<p class="soft sm">You are first in, so you will be the host.</p>') +
+  return open + '<form data-f="' + (door.exists ? 'join' : 'create') + '"><h2>' + (door.exists ? 'Join the party' : 'Set up the party') + '</h2>' +
+    '<p class="soft">' + (door.exists ? 'Draw a secret ingredient, make a cocktail with it, and see who can taste what it is.' : 'You are first in, so you will be the host.') + '</p>' +
     '<label>Your name<input name="name" maxlength="16" autocomplete="off" value="' + esc(F.name) + '"></label>' +
     '<div class="lab">Your glass<div class="pick">' + Engine.GLASSES.map(function (g) {
-      return '<button type="button" data-a="glass" data-v="' + g + '" aria-label="' + g + '" aria-pressed="' + (g === (F.glass || 'martini')) + '" class="' + (g === (F.glass || 'martini') ? 'on' : '') + '">' + glass({ glass: g, color: '#F5C451' }, 38) + '</button>'; }).join('') + '</div></div>' +
-    pin + '<p class="soft sm">The PIN signs you back in on another phone. Don&#39;t use your bank PIN.</p><button class="btn"' + (busy ? ' disabled' : '') + '>' + (door.exists ? 'Join' : 'Create party') + '</button></form>' +
-    (door.players && door.players.length ? '<section><h3>Already joined? Tap your name</h3><div class="chips">' + door.players.map(function (p) {
-      return '<button class="chip" style="background:var(--card)" data-a="who" data-v="' + p.id + '">' + glass(p, 26) + esc(p.name) + '</button>'; }).join('') + '</div></section>' : '') + '</main>';
+      return '<button type="button" data-a="glass" data-v="' + g + '" aria-label="' + g + '" aria-pressed="' + (g === (F.glass || 'martini')) + '" class="' + (g === (F.glass || 'martini') ? 'on' : '') + '">' + glass({ glass: g, color: '#FF7A3D' }, 34) + '</button>'; }).join('') + '</div></div>' +
+    pin + '<p class="soft sm">You need this PIN to sign in on another phone. Don&#39;t use your bank PIN.</p><button class="btn"' + (busy ? ' disabled' : '') + '>' + (door.exists ? 'Join the party' : 'Set up the party') + '</button>' +
+    (standalone || DEMO ? '' : '<p class="soft sm">Want it as an app? Add it to your home screen before you join. ' + installHow() + '</p>') + '</form>' +
+    (door.players && door.players.length ? '<section><h3>Already joined? Tap your name</h3><div class="list">' + door.players.map(function (p) {
+      return '<button class="row" data-a="who" data-v="' + p.id + '">' + glass(p, 30) + esc(p.name) + '</button>'; }).join('') + '</div></section>' : '') + '</div></main>';
 }
 function installHow() {
   return /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'In Safari, tap Share, then Add to Home Screen.' : 'In Chrome, tap the menu, then Add to Home screen.';
 }
 
+function title(d, size) { return '<' + size + (size === 'h1' ? fit(d.name, 44) : '') + '>' + esc(d.name) + '</' + size + '><p>by ' + esc(P(d.id).name) + '</p>'; }
 function voteCard(d) {
   var v = F.vote && F.vote.id === d.id ? F.vote : (F.vote = Object.assign({ id: d.id }, d.mine || {})), sent = d.mine && !F.editing;
   var maker = P(d.id), out = S.players.filter(function (p) { return p.id !== d.id && d.voted.indexOf(p.id) < 0; }).map(function (p) { return p.id; });
-  var h = '<section><h2>On the bar now</h2><div class="card">' + photo(d) + '<div><h2>' + esc(d.name) + '</h2><p class="soft">by ' + esc(maker.name) + '</p></div>' + (d.about ? '<p>' + esc(d.about) + '</p>' : '');
-  var waiting = '<p class="soft">' + (out.length ? 'Still to vote: ' + names(out) + '.' : 'All votes are in!') + '</p>';
-  if (d.id === S.me.id) h += waiting + btn('Reveal the ingredient', 'reveal', out.length ? 'alt' : '', 'data-v="' + d.id + '"') + (d.voted.length ? '' : '<button class="link" data-a="unserve" data-v="' + d.id + '">Take it back off the bar</button>');
+  var h = field(maker, '<p class="top" id="clock">' + clock() + '</p>' + title(d, 'h1')) + photo(d) + '<div class="body" style="--c:' + maker.color + '"><section>' + (d.about ? '<p>' + esc(d.about) + '</p>' : '');
+  var waiting = '<p class="soft">' + (out.length ? 'Still to vote: ' + names(out) + '.' : 'All votes are in.') + '</p>';
+  if (d.id === S.me.id) h += '<h2>' + (out.length ? 'Everyone is tasting your drink' : 'Everyone has voted') + '</h2>' + waiting + btn('Reveal the ingredient', 'reveal', out.length ? 'alt' : '', 'data-v="' + d.id + '"') + (d.voted.length ? '' : '<button class="link" data-a="unserve" data-v="' + d.id + '">Take it back off the bar</button>');
   else if (sent) {
-    h += '<p><b class="gold">Your vote is in.</b> You guessed ' + esc(ing(d.mine.guess)) + '.</p>' + waiting + '<button class="link" data-a="edit">Change my vote</button>';
+    h += '<h2>Your vote is in</h2><p>You guessed ' + esc(ing(d.mine.guess).toLowerCase()) + '.</p>' + waiting + '<button class="link" data-a="edit">Change my vote</button>';
     if (S.party.host === S.me.id) h += sure('Reveal for ' + esc(maker.name), 'Tap again to reveal', 'reveal', 'data-v="' + d.id + '"');
   } else {
-    h += [['taste', 'Taste', 'var(--gold)'], ['looks', 'Looks', 'var(--pink)'], ['creativity', 'Creativity', 'var(--teal)']].map(function (c) {
+    h += [['taste', 'Taste'], ['looks', 'Looks'], ['creativity', 'Creativity']].map(function (c) {
       var b = ''; for (var i = 1; i <= 10; i++) b += '<button type="button" data-a="score" data-c="' + c[0] + '" data-v="' + i + '" aria-label="' + c[1] + ' ' + i + '" aria-pressed="' + (v[c[0]] === i) + '" class="' + (i <= (v[c[0]] || 0) ? 'on' : '') + '">' + i + '</button>';
-      return '<div class="lab"><div class="row"><span class="grow">' + c[1] + '</span><span>' + (v[c[0]] ? v[c[0]] + ' / 10' : '') + '</span></div><div class="score" style="--c:' + c[2] + '">' + b + '</div></div>'; }).join('');
-    h += '<div class="lab">What is the secret ingredient?</div>' + S.party.families.map(function (f, n) {
-      var l = S.party.hat.filter(function (x) { return x.fam === n; }); if (!l.length) return '';
-      return '<div><div class="fam">' + f + '</div><div class="chips">' + l.map(function (x) { return '<button type="button" data-a="guess" data-v="' + x.id + '" aria-pressed="' + (v.guess === x.id) + '" class="' + (v.guess === x.id ? 'on' : '') + '">' + esc(x.name) + '</button>'; }).join('') + '</div></div>'; }).join('');
-    h += btn(busy ? 'Sending...' : d.mine ? 'Save my vote' : 'Lock in my vote', 'vote', '', 'data-v="' + d.id + '"');
+      return '<div class="lab">' + c[1] + '<div class="score">' + b + '</div></div>'; }).join('') + '</section><section><h2>What is the secret ingredient?</h2>' +
+      hatMenu(function (x) { return '<button type="button" data-a="guess" data-v="' + x.id + '" aria-pressed="' + (v.guess === x.id) + '" class="' + (v.guess === x.id ? 'on' : '') + '">' + esc(x.name) + '</button>'; }) +
+      btn(busy ? 'Sending...' : d.mine ? 'Save my vote' : 'Lock in my vote', 'vote', '', 'data-v="' + d.id + '"');
   }
-  return h + '</div></section>';
+  return h + '</section>';
+}
+// The ingredients, one flavour family per line.
+function hatMenu(each) {
+  return '<div class="menu">' + S.party.families.map(function (f, n) {
+    var l = S.party.hat.filter(function (x) { return x.fam === n; });
+    return l.length ? '<div><span>' + f + '</span><div>' + l.map(each).join('') + '</div></div>' : ''; }).join('') + '</div>';
 }
 function revealed(d) {
-  return '<div class="card">' + photo(d) + '<div><h2>' + esc(d.name) + '</h2><p class="soft">by ' + esc(P(d.id).name) + '</p></div>' + (d.about ? '<p>' + esc(d.about) + '</p>' : '') +
-    '<div class="reveal"><p class="sm">The secret ingredient was</p><p class="big">' + esc(ing(d.ingredient)) + '</p></div><div class="list">' +
-    d.guesses.map(function (g) { return '<div class="row">' + glass(P(g.by), 28) + '<span class="grow">' + esc(P(g.by).name) + ' said ' + esc(ing(g.guess)) + '</span><span class="pts">+' + g.points + '</span></div>'; }).join('') + '</div></div>';
+  var p = P(d.id);
+  return '<article class="entry">' + (d.photo ? '<div class="bleed">' + photo(d) + '</div>' : '') + field({ color: p.color, glass: d.photo ? '' : p.glass }, title(d, 'h2') + '<p class="full" style="margin-top:14px">The secret ingredient was</p><p class="big full">' + esc(ing(d.ingredient)) + '</p>', d.photo ? '' : 'tall') + (d.about ? '<p>' + esc(d.about) + '</p>' : '') +
+    '<div class="list">' + d.guesses.map(function (g) { return '<div class="row"><span class="grow"><b>' + esc(P(g.by).name) + '</b> guessed ' + esc(ing(g.guess).toLowerCase()) + '</span><span class="pts">' + (g.points ? '+' : '') + g.points + '</span></div>'; }).join('') + '</div></article>';
 }
 function bar() {
-  var live = S.drinks.filter(function (d) { return d.status === 'live'; })[0], me = D(S.me.id), h = '<main><p class="count">Until midnight <b id="clock">' + clock() + '</b></p>';
+  var live = S.drinks.filter(function (d) { return d.status === 'live'; })[0], me = D(S.me.id), h = '<main>';
   if (live) h += voteCard(live);
   else {
-    var next = S.party.phase === 'done' ? ['The comp is done', 'See who won.', 'See the results', 'scores'] :
-      !S.me.ingredient ? ['Your ingredient is waiting', 'Pick a slip from the hat. Don&#39;t tell anyone what you get.', 'Go to the hat', 'mine'] :
-      me.status === 'mixing' ? ['The bar is open', 'Serve when your cocktail is ready. Voting opens as soon as you do.', 'Go to my cocktail', 'mine'] :
-      S.drinks.every(function (d) { return d.status === 'revealed'; }) ? ['That was the last drink', 'The host can crown the winner now.', 'See the scores', 'scores'] : ['Waiting for the next drink', 'It will show up here when someone serves.', '', ''];
-    h += '<section class="card"><h1 style="font-size:34px">' + next[0] + '</h1><p class="soft">' + next[1] + '</p>' + (next[2] ? btn(next[2], 'tab', '', 'data-v="' + next[3] + '"') : '') + '</section>';
+    var next = S.party.phase === 'done' ? ['That is a wrap', 'See who won.', 'See the results', 'scores'] :
+      !S.me.ingredient ? ['Draw your ingredient', 'Don&#39;t tell anyone what you get.', 'Go to the hat', 'mine'] :
+      me.status === 'mixing' ? ['The bar is open', 'Serve your drink and voting opens.', 'Go to my drink', 'mine'] :
+      S.drinks.every(function (d) { return d.status === 'revealed'; }) ? ['That was the last drink', 'The host can crown the winner now.', 'See the scores', 'scores'] : ['Waiting for the next drink', 'It shows up here as soon as someone serves.', '', ''];
+    h += field(P(S.me.id), '<p class="top" id="clock">' + clock() + '</p><h1>' + next[0] + '</h1><p>' + next[1] + '</p>') + '<div class="body">' + (next[2] ? btn(next[2], 'tab', '', 'data-v="' + next[3] + '"') : '');
   }
   var done = S.drinks.filter(function (d) { return d.status === 'revealed'; }).sort(function (a, b) { return b.at - a.at; });
-  h += '<section><h2>The line-up</h2><div class="shelf">' + S.players.map(function (p) {
+  h += '<section><h2>Who is behind the bar</h2><div class="counter">' + S.players.map(function (p) {
     var d = D(p.id), t = d.status === 'live' ? 'On the bar' : d.status === 'revealed' ? 'Served' : p.drawn ? 'Mixing' : 'Yet to draw';
-    return '<div class="' + (d.status === 'mixing' ? 'wait' : '') + '">' + glass(p, 60, !p.drawn) + '<b>' + esc(p.name) + '</b><span class="soft">' + t + '</span></div>'; }).join('') + '</div></section>';
-  if (S.players.length < 2) h += '<section class="card"><h3>Invite your friends</h3><p class="soft">Party code: <b class="gold">' + esc(S.party.code) + '</b></p>' + btn('Share the invite', 'share') + '</section>';
-  if (done.length) h += '<section><h2>Tasted so far</h2>' + done.map(revealed).join('') + '</section>';
-  return h + '</main>';
+    return '<div>' + glass(p, 72, !p.drawn) + '<b>' + esc(p.name) + '</b><span>' + t + '</span></div>'; }).join('') + '</div></section>';
+  if (S.players.length < 2) h += '<section><h2>Invite your friends</h2><p class="soft">They join with the code <b>' + esc(S.party.code) + '</b>, which is already in the invite.</p>' + btn('Share the invite', 'share', 'alt') + '</section>';
+  if (done.length) h += '<section style="gap:32px"><h2>Tasted so far</h2>' + done.map(revealed).join('') + '</section>';
+  return h + '</div></main>';
 }
-var HAT = '<svg viewBox="0 0 240 190" aria-hidden="true"><g stroke="#12102B" stroke-width="2"><path d="M80 62L92 14L124 22L114 66Z" fill="#FFF6DC"/><path d="M116 60L132 6L160 18L146 66Z" fill="#7FE0D0"/><path d="M142 64L166 26L190 42L168 74Z" fill="#FF7A9C"/></g><ellipse cx="120" cy="62" rx="66" ry="14" fill="#0B0920"/><path d="M54 62C54 78 186 78 186 62L176 158H64Z" fill="#4A3FA0"/><path d="M60.500 124C90 136 150 136 179.500 124L177 148C150 160 90 160 63 148Z" fill="#F5C451"/><path d="M54 62C54 78 186 78 186 62" fill="none" stroke="#6E62CC" stroke-width="4"/><path d="M12 152C40 190 200 190 228 152C214 146 190 156 176 158C150 170 90 170 64 158C50 156 26 146 12 152Z" fill="#5B4FBA"/></svg>';
+var HAT = '<svg viewBox="0 0 240 206"  aria-hidden="true"><ellipse cx="120" cy="74" rx="74" ry="19" fill="#0B3B2C"/><g fill="#fff" stroke="#0B3B2C" stroke-width="3" stroke-linejoin="round"><path d="M76 78L86 18L116 24L108 80Z"/><path d="M108 80L118 4L150 8L142 80Z"/><path d="M136 80L156 28L184 40L166 82Z"/></g><path d="M20 76A100 17 0 0 0 220 76L182 84H58Z" fill="#0B3B2C"/><path d="M56 82L68 184C70 206 170 206 172 184L184 82Z" fill="#0B3B2C"/><path d="M59.500 104C80 116 160 116 180.500 104L178 126C160 138 80 138 62 126Z" fill="#fff"/><path d="M20 76C20 66 48 60 74 58.500C62 62 58 66 58 72C58 84 182 84 182 72C182 66 178 62 166 58.500C192 60 220 66 220 76C220 88 175 95 120 95S20 88 20 76Z" fill="#0B3B2C"/></svg>';
 function mine() {
-  var d = D(S.me.id), h = '<main>';
-  if (!S.me.ingredient) return h + '<div class="col mid"><h1>Pick from the hat</h1><p class="soft">Hide your screen. ' + S.party.hat.length + ' ingredients went in and nobody gets the same one.</p></div>' +
-    '<button class="hat ' + (shaking ? 'shake' : '') + '" data-a="draw" aria-label="Draw an ingredient"' + (shaking || busy ? ' disabled' : '') + '>' + HAT + '</button>' + btn(shaking ? 'Shuffling...' : 'Draw my ingredient', 'draw', '', shaking ? 'disabled' : '') + '</main>';
-  h += '<section class="mid"><h2>Your secret ingredient</h2><button class="slip ' + (fresh ? 'up' : '') + '" id="slip" aria-label="Hold to peek at your ingredient"><span id="secret">Hold to peek</span></button>' +
-    (d.status === 'mixing' && !S.me.swapped ? sure('Swap it (one chance)', 'Sure? You can&#39;t get it back', 'swap') : '') + '</section>';
-  if (d.status !== 'mixing') return h + '<section>' + (d.status === 'live' ? '<h2>Your drink is on the bar</h2><p class="soft">See who has voted on the Bar tab.</p>' + btn('Go to the bar', 'tab', '', 'data-v="bar"') : '<h2>Your cocktail</h2>' + revealed(d) + '<form class="card" data-f="recipe"><label>Recipe<textarea name="recipe" rows="5" maxlength="800">' + esc(F.recipe == null ? d.recipe : F.recipe) + '</textarea></label><button class="btn"' + (busy ? ' disabled' : '') + '>Save to the recipe book</button></form>') + '</section></main>';
+  var d = D(S.me.id), me = P(S.me.id), h = '<main>', c = { color: me.color };
+  if (!S.me.ingredient) return h + field(c, '<h1>Draw your ingredient</h1><p>' + S.party.hat.length + ' in the hat, and nobody gets the same one. Hide your screen.</p>' +
+    '<button class="hat ' + (shaking ? 'shake' : '') + '" data-a="draw" aria-label="Draw an ingredient"' + (shaking || busy ? ' disabled' : '') + '>' + HAT + '</button>', 'hatfield') + '<div class="body">' + btn(shaking ? 'Shuffling...' : 'Draw my ingredient', 'draw', '', shaking ? 'disabled' : '') + '</div></main>';
+  h += field(c, '<h2>Your secret ingredient</h2><button class="slip ' + (fresh ? 'up' : '') + '" id="slip" aria-label="Hold to peek at your ingredient"><span id="secret">Hold to peek</span></button>', 'slipfield') + '<div class="body">' +
+    (d.status === 'mixing' && !S.me.swapped ? '<section>' + sure('Swap it for another', 'Tap again to swap. You only get one', 'swap') + '</section>' : '');
+  var recipe = '<label>Recipe<textarea name="recipe" rows="5" maxlength="800" placeholder="50ml gin&#10;A squeeze of lemon&#10;Shake with ice">' + esc(F.recipe == null ? d.recipe : F.recipe) + '</textarea></label>';
+  if (d.status === 'live') return h + '<section><h2>Your drink is on the bar</h2><p class="soft">You can see who has voted there.</p>' + btn('Go to the bar', 'tab', '', 'data-v="bar"') + '</section></div></main>';
+  if (d.status !== 'mixing') return h + '<form data-f="recipe">' + recipe + '<button class="btn"' + (busy ? ' disabled' : '') + '>Save to the recipe book</button></form>' + revealed(d) + '</div></main>';
   var name = F.name2 == null ? d.name : F.name2, about = F.about == null ? d.about : F.about;
-  return h + '<form class="card" data-f="drink"><h2>Your cocktail</h2><label>Name<input name="name2" maxlength="40" autocomplete="off" placeholder="The Midnight Naartjie" value="' + esc(name) + '"></label>' +
-    '<label>Description (no spoilers)<textarea name="about" rows="2" maxlength="160" placeholder="What is the story?">' + esc(about) + '</textarea></label>' +
-    '<label>Recipe<textarea name="recipe" rows="4" maxlength="800" placeholder="50ml gin&#10;A squeeze of lemon&#10;Shake with ice">' + esc(F.recipe == null ? d.recipe : F.recipe) + '</textarea></label><p class="soft sm">Your recipe stays hidden until the reveal. You can add it later too.</p>' +
+  return h + '<form data-f="drink"><h2>Your cocktail</h2><label>Name<input name="name2" maxlength="40" autocomplete="off" placeholder="The Midnight Naartjie" value="' + esc(name) + '"></label>' +
+    '<label>Description, no spoilers<textarea name="about" rows="2" maxlength="160" placeholder="What is the story?">' + esc(about) + '</textarea></label>' + recipe +
+    '<p class="soft sm">Your recipe stays hidden until the reveal.</p>' +
     '<div class="lab">Photo' + (F.photo ? '<img class="photo" alt="Your cocktail" src="' + F.photo + '">' : d.photo ? photo(d) : '') +
-    '<label class="btn alt" style="display:grid;place-items:center" for="file">' + (F.photo || d.photo ? 'Change photo' : 'Add a photo') + '</label><input class="hide" type="file" id="file" accept="image/*"></div>' +
-    '<button class="btn alt"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving...' : 'Save for later') + '</button>' + btn(busy ? 'One moment...' : 'Serve it now', 'serve', '', 'type="button"') + '<p class="soft sm">Pour everyone a taster before you tap Serve.</p></form></main>';
+    '<label class="btn alt" for="file">' + (F.photo || d.photo ? 'Change photo' : 'Add a photo') + '</label><input class="hide" type="file" id="file" accept="image/*"></div>' +
+    '<button class="btn alt"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving...' : 'Save for later') + '</button>' + btn(busy ? 'One moment...' : 'Serve it now', 'serve', '', 'type="button"') + '<p class="soft sm">Pour everyone a taster before you tap Serve.</p></form></div></main>';
 }
+function pour(n, most, color) { return '<div class="pour" style="--c:' + color + '"><i style="width:' + (most ? Math.round(n / most * 100) : 0) + '%"></i></div>'; }
 function scores() {
   var h = '<main>', host = S.party.host === S.me.id;
   if (S.results) {
     var T = S.results.table, n = T.length, shown = step >= n ? n : step, last = T[n - 1];
-    h += '<div class="mid"><h1>The results</h1></div>';
     if (shown >= n) {
       var win = T.filter(function (r) { return r.rank === 1; }).map(function (r) { return r.id; });
-      h += '<div class="crown pop">' + glass(Object.assign({}, P(win[0]), { color: '#F5C451' }), 96) + '<p><b>Mixologist of 2027</b></p><h1>' + names(win) + '</h1><p>' + T[0].total + ' points</p></div>';
-    } else h += '<p class="mid soft">Counting the votes...</p>';
-    h += '<div class="list">' + T.map(function (r, i) {
-      if (i < n - shown) return '<div class="row soft"><span class="pts">' + r.rank + '</span><span class="grow">...</span></div>';
-      return '<div class="pop"><div class="row"><span class="pts">' + r.rank + '</span>' + glass(P(r.id), 34) + '<b class="grow">' + esc(P(r.id).name) + '</b><span class="pts">' + r.total + '</span></div><p class="soft sm">' +
-        (r.served ? 'Taste ' + r.taste + ', looks ' + r.looks + ', creativity ' + r.creativity : 'Did not serve') + ', guesses +' + r.guess + (r.served ? ', guessed by others +' + r.maker : '') + '</p></div>'; }).join('') + '</div>';
+      h += field(P(win[0]), '<h1' + fit(win.map(function (i) { return P(i).name; }).join(' '), 56) + '>' + names(win) + '</h1><p>Mixologist of 2027, with ' + T[0].total + ' points</p>', 'winner');
+    } else h += '<div class="plain"><h1>Counting the votes</h1></div>';
+    h += '<div class="body"><div class="list">' + T.map(function (r, i) {
+      if (i < n - shown) return '<div class="row soft"><span class="pts">' + (i + 1) + '</span></div>';
+      return '<div class="pop"><div class="row"><span class="pts">' + r.rank + '</span><b class="grow">' + esc(P(r.id).name) + '</b><span class="pts">' + r.total + '</span></div>' + pour(r.total, T[0].total, P(r.id).color) + '<p class="soft sm" style="margin-top:8px">' +
+        (r.served ? 'Taste ' + r.taste + ', looks ' + r.looks + ', creativity ' + r.creativity : 'Did not serve') + ', guesses ' + r.guess + (r.served ? ', guessed by others ' + r.maker : '') + '</p></div>'; }).join('') + '</div>';
     if (shown >= n) {
-      if (n > 1 && last.total < T[0].total) h += '<div class="card"><h3>On breakfast duty for New Year&#39;s Day</h3><p>' + names(T.filter(function (r) { return r.rank === last.rank; }).map(function (r) { return r.id; })) + '</p></div>';
-      h += '<section><h2>Awards</h2><div class="list">' + S.results.awards.map(function (a) { return '<div class="row"><div class="grow"><b>' + a.title + '</b><p class="soft">' + names(a.ids) + '</p></div><span class="gold">' + a.value + '</span></div>'; }).join('') + '</div></section>' + btn('Play the results again', 'replay', 'alt');
+      if (n > 1 && last.total < T[0].total) h += '<section><h2>' + names(T.filter(function (r) { return r.rank === last.rank; }).map(function (r) { return r.id; })) + (T.filter(function (r) { return r.rank === last.rank; }).length > 1 ? ' make' : ' makes') + ' breakfast</h2><p class="soft">Lowest score cooks on New Year&#39;s Day.</p></section>';
+      h += '<section><h2>Awards</h2><div class="list">' + S.results.awards.map(function (a) { return '<div class="row"><div class="grow"><b>' + names(a.ids) + '</b><p class="soft">' + a.title + '</p></div><span>' + a.value + '</span></div>'; }).join('') + '</div></section>' + btn('Play the results again', 'replay', 'alt');
     }
-    return h + '</main>';
+    return h + '</div></main>';
   }
-  var L = S.players.slice().sort(function (a, b) { return b.points - a.points; }), left = S.drinks.filter(function (d) { return d.status === 'mixing'; }).length;
-  h += '<div class="col"><h1>Scores so far</h1><p class="soft">These are guessing points only. The votes for taste, looks and creativity stay sealed until the end.</p></div><div class="list">' +
-    L.map(function (p) { return '<div class="row">' + glass(p, 34) + '<b class="grow">' + esc(p.name) + '</b><span class="pts">' + p.points + '</span></div>'; }).join('') + '</div>';
-  if (host) h += S.drinks.some(function (d) { return d.status === 'revealed'; }) ? '<section class="card"><h3>Ready for the big moment?</h3><p class="soft">' + (left ? left + (left > 1 ? ' people have' : ' person has') + ' not served yet.' : 'Every drink is in.') + '</p>' + sure('Crown the winner', 'Tap again to open the votes', 'finish') + '</section>' : '';
-  return h + '</main>';
+  var L = S.players.slice().sort(function (a, b) { return b.points - a.points; }), most = L[0].points, left = S.drinks.filter(function (d) { return d.status === 'mixing'; }).length;
+  h += '<div class="plain"><h1>Scores so far</h1><p class="soft">Only guessing points for now. Votes for taste, looks and creativity stay sealed until the end.</p></div><div class="body"><div class="list">' +
+    L.map(function (p) { return '<div><div class="row"><b class="grow">' + esc(p.name) + '</b><span class="pts">' + p.points + '</span></div>' + pour(p.points, most, p.color) + '</div>'; }).join('') + '</div>';
+  if (host && S.drinks.some(function (d) { return d.status === 'revealed'; })) h += '<section><h2>Finish the comp</h2><p class="soft">' + (left ? left + (left > 1 ? ' people have' : ' person has') + ' not served yet.' : 'Every drink is in.') + '</p>' + sure('Crown the winner', 'Tap again to open the votes', 'finish') + '</section>';
+  return h + '</div></main>';
 }
 function albumTab() {
-  var h = '<main><h1>The album</h1><div class="seg">' + [['photos', 'Photo wall'], ['recipes', 'Recipe book']].map(function (t) { return '<button data-a="album" data-v="' + t[0] + '" aria-pressed="' + (album === t[0]) + '" class="' + (album === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  var h = '<main><div class="plain"><h1>Album</h1></div><div class="body" style="padding-top:8px;gap:20px"><div class="seg">' + [['photos', 'Photo wall'], ['recipes', 'Recipe book']].map(function (t) { return '<button data-a="album" data-v="' + t[0] + '" aria-pressed="' + (album === t[0]) + '" class="' + (album === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>';
   if (album === 'photos') {
     var W = S.wall.slice().reverse();
-    h += '<section><label class="btn" for="wall">' + (sending ? 'Adding ' + sending + (sending > 1 ? ' photos...' : ' photo...') : 'Add photos') + '</label><input class="hide" type="file" id="wall" accept="image/*" multiple' + (sending ? ' disabled' : '') + '>' +
-      (W.length ? '<div class="wall">' + W.map(function (w) { return '<button data-a="open" data-v="' + w.id + '" aria-label="Open photo by ' + esc(P(w.by).name) + '">' + pic(w.thumb, '', w.caption || 'Photo by ' + P(w.by).name) + '</button>'; }).join('') + '</div>' : '<p class="soft">No photos yet. Everyone can add as many as they like, all night.</p>') + '</section>';
+    h += (W.length ? '' : '<p class="soft">No photos yet. Everyone can add as many as they like, all night.</p>') + '<label class="btn" for="wall">' + (sending ? 'Adding ' + sending + (sending > 1 ? ' photos...' : ' photo...') : 'Add photos') + '</label><input class="hide" type="file" id="wall" accept="image/*" multiple' + (sending ? ' disabled' : '') + '>' +
+      (W.length ? '<div class="wall">' + W.map(function (w) { return '<button data-a="open" data-v="' + w.id + '" aria-label="Open photo by ' + esc(P(w.by).name) + '">' + pic(w.thumb, '', w.caption || 'Photo by ' + P(w.by).name) + '</button>'; }).join('') + '</div>' : '');
   } else {
     var R = S.drinks.filter(function (d) { return d.status === 'revealed'; });
     h += R.length ? R.map(function (d) {
-      return '<article class="card">' + photo(d) + '<div><h2>' + esc(d.name) + '</h2><p class="soft">by ' + esc(P(d.id).name) + '. Secret ingredient: ' + esc(ing(d.ingredient)) + '</p></div>' +
-        (d.recipe ? '<p class="recipe">' + esc(d.recipe) + '</p>' : '<p class="soft">' + (d.id === S.me.id ? 'You have not added your recipe yet.' : 'No recipe yet. Give ' + esc(P(d.id).name) + ' a nudge.') + '</p>') +
-        (d.id === S.me.id ? btn(d.recipe ? 'Edit my recipe' : 'Add my recipe', 'tab', 'alt', 'data-v="mine"') : '') + '</article>'; }).join('') : '<p class="soft">Recipes land here after each drink is revealed.</p>';
+      var p = P(d.id);
+      return '<article class="entry" style="margin-bottom:20px">' + (d.photo ? '<div class="bleed">' + photo(d) + '</div>' : '') + field({ color: p.color, glass: d.photo ? '' : p.glass }, title(d, 'h2') + '<p>Made with ' + esc(ing(d.ingredient).toLowerCase()) + '</p>', d.photo ? '' : 'tall') +
+        (d.recipe ? '<p class="recipe">' + esc(d.recipe) + '</p>' : '<p class="soft">' + (d.id === S.me.id ? 'You have not added your recipe yet.' : 'No recipe yet. Ask ' + esc(p.name) + ' to add it.') + '</p>') +
+        (d.id === S.me.id ? btn(d.recipe ? 'Edit my recipe' : 'Add my recipe', 'tab', 'alt', 'data-v="mine"') : '') + '</article>'; }).join('') : '<p class="soft">Each recipe lands here once its drink is revealed.</p>';
   }
-  return h + '</main>';
+  return h + '</div></main>';
 }
 function viewer() {
   var w = by(S.wall, big); if (!w) { big = null; return ''; }
@@ -256,23 +273,20 @@ function viewer() {
     '<div class="row">' + (DEMO ? '' : btn('Save', 'save', 'alt')) + (own ? sure('Delete', 'Sure?', 'wallRemove', 'data-v="' + w.id + '"') : '') + btn('Close', 'close') + '</div></div>';
 }
 function party() {
-  var host = S.party.host === S.me.id, drawn = S.players.some(function (p) { return p.drawn; });
-  var h = '<main><h1>The party</h1><section class="card"><div class="row"><span class="grow">Party code</span><span class="big gold" style="font-size:30px;letter-spacing:.12em">' + esc(S.party.code) + '</span></div>' + btn('Share the invite', 'share') + '<p class="soft sm">' + installHow() + '</p></section>' +
-    '<section><h2>How it works</h2><div class="list"><p>Draw a secret ingredient from the hat. Tell no one.</p><p>Make a cocktail for the group with it as the star.</p><p>Give it a fun name, add a photo and serve it up.</p><p>Everyone tastes, votes and guesses. Then reveal!</p></div></section>' +
-    '<section><h2>Points</h2><div class="list">' + [['Guess the ingredient', '+3'], ['Close guess, same flavour family', '+1'], ['Maker, per person who guesses right', '+1'], ['Taste, average vote', '/10'], ['Looks, average vote', '/10'], ['Creativity, average vote', '/10']].map(function (r) {
-      return '<div class="row"><span class="grow">' + r[0] + '</span><span class="pts">' + r[1] + '</span></div>'; }).join('') + '</div><p>Highest score is crowned Mixologist of 2027. Lowest score makes breakfast on New Year&#39;s Day.</p></section>';
-  h += '<section><h2>In the hat</h2><p class="soft">' + (host ? drawn ? 'You can still add ingredients. Removing is locked now that people have drawn.' : 'Tap one to take it out. Remove anything you can&#39;t get, or that someone is allergic to.' : 'Allergic to something? Tell the host before anyone draws.') + '</p>' + S.party.families.map(function (f, n) {
-    var l = S.party.hat.filter(function (x) { return x.fam === n; }); if (!l.length) return '';
-    return '<div><div class="fam">' + f + '</div><div class="chips">' + l.map(function (x) { return host && !drawn ? '<button style="background:var(--card)" data-a="hatRemove" data-v="' + x.id + '" aria-label="Remove ' + esc(x.name) + '">' + esc(x.name) + ' <span aria-hidden="true">&times;</span></button>' : '<span class="chip" style="background:var(--card)">' + esc(x.name) + '</span>'; }).join('') + '</div></div>'; }).join('');
-  if (host) h += '<form class="card" data-f="hatAdd"><label>Add an ingredient<input name="item" maxlength="24" autocomplete="off" value="' + esc(F.item) + '"></label><label>Flavour family<select name="fam">' + S.party.families.map(function (f, n) { return '<option value="' + n + '"' + (Number(F.fam || 0) === n ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></label><button class="btn"' + (busy ? ' disabled' : '') + '>Add to the hat</button></form>';
-  h += '</section>';
+  var host = S.party.host === S.me.id, drawn = S.players.some(function (p) { return p.drawn; }), done = S.party.phase === 'done';
+  var h = '<main>' + field({ color: P(S.me.id).color }, '<p>Party code</p><h1 style="font-size:72px;letter-spacing:.04em">' + esc(S.party.code) + '</h1>', 'slipfield') + '<div class="body"><section>' + btn('Share the invite', 'share') + '<p class="soft sm">To keep the app on your phone: ' + installHow() + '</p></section>' +
+    '<section><h2>How it works</h2><div class="list"><p>Draw a secret ingredient from the hat. Tell no one.</p><p>Make a cocktail for the group with it as the star.</p><p>Give it a name, add a photo and serve it.</p><p>Everyone tastes, votes and guesses. Then you reveal it.</p></div></section>' +
+    '<section><h2>Points</h2><div class="list">' + [['Guess the ingredient', '3'], ['Guess one from the same family', '1'], ['Each person who guesses yours', '1'], ['Taste, average vote', 'up to 10'], ['Looks, average vote', 'up to 10'], ['Creativity, average vote', 'up to 10']].map(function (r) {
+      return '<div class="row"><span class="grow">' + r[0] + '</span><span class="pts">' + r[1] + '</span></div>'; }).join('') + '</div><p>Highest score is Mixologist of 2027. Lowest score makes breakfast on New Year&#39;s Day.</p></section>';
+  h += '<section><h2>In the hat</h2><p class="soft">' + (host ? drawn ? 'You can still add ingredients. Removing is locked now that people have drawn.' : 'Tap one to take it out, if you can&#39;t get it or someone is allergic.' : 'Allergic to something? Tell the host before anyone draws.') + '</p>' +
+    hatMenu(function (x) { return host && !drawn ? '<button data-a="hatRemove" data-v="' + x.id + '" aria-label="Remove ' + esc(x.name) + '">' + esc(x.name) + '<span aria-hidden="true">&times;</span></button>' : '<i>' + esc(x.name) + '</i>'; }) + '</section>';
   if (host) {
+    h += '<form data-f="hatAdd"><h3>Add an ingredient</h3><label>Ingredient<input name="item" maxlength="24" autocomplete="off" value="' + esc(F.item) + '"></label><label>Flavour family<select name="fam">' + S.party.families.map(function (f, n) { return '<option value="' + n + '"' + (Number(F.fam || 0) === n ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></label><button class="btn alt"' + (busy ? ' disabled' : '') + '>Add to the hat</button></form>';
     var can = S.players.filter(function (p) { return p.id !== S.me.id && D(p.id).status === 'mixing'; });
-    h += '<section><h2>Host tools</h2>' + (S.party.phase === 'done' ? btn('Reopen the comp', 'reopen', 'alt') : '') +
-      (S.party.phase === 'done' ? '' : can.map(function (p) { return sure('Remove ' + esc(p.name), 'Tap again to remove ' + esc(p.name), 'kick', 'data-v="' + p.id + '"'); }).join('')) +
-      sure('Start over', 'This wipes everything. Tap again', 'reset') + '</section>';
+    h += '<section><h2>Host tools</h2>' + (done ? btn('Reopen the comp', 'reopen', 'alt') : can.map(function (p) { return sure('Remove ' + esc(p.name), 'Tap again to remove ' + esc(p.name), 'kick', 'data-v="' + p.id + '"'); }).join('')) +
+      sure('Start over', 'Tap again to wipe everything', 'reset') + '</section>';
   }
-  return h + (DEMO ? '' : btn('Sign out on this phone', 'out', 'alt')) + '</main>';
+  return h + (DEMO ? '' : btn('Sign out on this phone', 'out', 'alt')) + '</div></main>';
 }
 
 function draw(force) {
@@ -280,7 +294,7 @@ function draw(force) {
   if (!force && f && /INPUT|TEXTAREA|SELECT/.test(f.tagName)) { dirty = true; return; }
   dirty = false;
   var name = f && f.name, at = name && f.selectionStart, y = scrollY, h = '';
-  if (DEMO && S) h += '<div class="demo"><span><b>Demo.</b> Nothing is saved and the friends are made up. Switch players to see each side.</span><select id="as" aria-label="Play as">' + S.players.map(function (p) { return '<option value="' + p.id + '"' + (p.id === S.me.id ? ' selected' : '') + '>Playing as ' + esc(p.name) + '</option>'; }).join('') + '</select></div>';
+  if (DEMO && S) h += '<div class="demo"><span>This is a demo with made-up friends. Nothing is saved.</span><select id="as" aria-label="Play as">' + S.players.map(function (p) { return '<option value="' + p.id + '"' + (p.id === S.me.id ? ' selected' : '') + '>Playing as ' + esc(p.name) + '</option>'; }).join('') + '</select></div>';
   if (!S) h += token ? '<main class="boot">Opening the bar...</main>' : signIn();
   else {
     h += { bar: bar, mine: mine, scores: scores, album: albumTab, party: party }[tab]();
@@ -411,7 +425,7 @@ function runFinale() {
 function party_() {
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
   var c = document.createElement('canvas'); c.id = 'confetti'; c.width = innerWidth; c.height = innerHeight; document.body.appendChild(c);
-  var g = c.getContext('2d'), col = ['#F5C451', '#FF7A9C', '#7FE0D0', '#B79CFF'], t0 = performance.now(), b = [];
+  var g = c.getContext('2d'), col = ['#FF7A3D', '#F5B83D', '#8FD6B4', '#FF8F8A'], t0 = performance.now(), b = [];
   for (var i = 0; i < 120; i++) b.push({ x: Math.random() * c.width, y: -Math.random() * c.height * .6, v: 2.5 + Math.random() * 4, w: 5 + Math.random() * 7, r: Math.random() * 6, c: col[i % 4] });
   (function f(t) {
     g.clearRect(0, 0, c.width, c.height);
