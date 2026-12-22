@@ -3,7 +3,7 @@
 A phone web app for New Year's Eve. Everyone draws a secret ingredient, makes a cocktail with it, then tastes, votes and guesses.
 
 - The app is plain HTML, CSS and JavaScript, hosted on GitHub Pages.
-- The game is stored in a Google Sheet and the photos in Google Drive, through a Google Apps Script.
+- A Google Apps Script saves the game, copies it to a Google Sheet a few seconds later, and keeps the photos in Google Drive.
 - With no address in `config.js` it runs as a demo with made-up players.
 
 ## Set up Google (once)
@@ -19,7 +19,7 @@ If you change the script later, use Deploy, Manage deployments, Edit, Version: N
 ## Good to know
 
 - The first person to open the app sets up the party and becomes the host. Do this before you share the link.
-- The Sheet is for looking, not editing. The app reads only the last column of each tab, which is scrambled so it doesn't spoil anyone's ingredient.
+- The Sheet is for looking, not editing. It is a copy, so changes there don't reach the app and get overwritten. The last column is a scrambled backup, so it doesn't spoil anyone's ingredient.
 - The `/exec` address is public in this repository. Joining needs the party code, which is not stored here.
 - "Start over" wipes the game but leaves the photos in Drive.
 

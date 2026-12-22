@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
-// Google side: keeps the game in a Google Sheet and the photos in Google Drive.
+// Google side: saves the game, copies it to a Google Sheet, and keeps the photos in Google Drive.
 // The Sheet ("NYE Cocktail Comp") is created in your Drive on first use.
-// The last column of each tab is what the app reads. It is scrambled on
+// The last column of each tab is a backup of the game. It is scrambled on
 // purpose, so opening the Sheet does not spoil anyone's ingredient.
 // ---------------------------------------------------------------------------
 var TABS = {
@@ -18,15 +18,14 @@ function doGet() { return reply({ ok: true, message: 'The cocktail comp backend 
 function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
+    if (req.action === 'sync') return reply(sync(req));
     if (READS[req.action]) {
       var hit = CacheService.getScriptCache().get('db');
-      return reply(Engine.handle(hit ? JSON.parse(hit) : locked(function () { var d = load(); remember(d); return d; }), req, ctx));
+      return reply(Engine.handle(hit ? JSON.parse(hit) : locked(load), req, ctx));
     }
     return reply(locked(function () {
-      var db = load(), before = snapshot(db);
-      var out = Engine.handle(db, req, ctx);
-      save(db, before);
-      remember(db);
+      var db = load(), out = Engine.handle(db, req, ctx);
+      store(db);
       return out;
     }));
   } catch (err) {
@@ -37,6 +36,19 @@ function doPost(e) {
   }
 }
 
+// The game is saved in script properties, because writing to a Sheet takes seconds.
+// Phones ask for a sync a few seconds after each change, which copies everything to the Sheet.
+function sync(req) {
+  var lock = LockService.getUserLock(); // not the script lock, so nobody waits for the Sheet
+  lock.waitLock(25000);
+  try {
+    var db = load();
+    if (db.party) Engine.handle(db, { action: 'state', token: req.token }, ctx); // players only
+    save(db); SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  return { ok: true };
+}
+
 // Run this once from the editor to give permission and create the Sheet.
 function setup() { folder(); console.log('Ready. Your Sheet: ' + book().getUrl()); }
 
@@ -45,7 +57,7 @@ function reply(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 function locked(fn) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
+  try { return fn(); } finally { lock.releaseLock(); }
 }
 
 var ctx = {
@@ -62,7 +74,27 @@ var ctx = {
   loadPhoto: function (id) { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(id).getBlob().getBytes()); }
 };
 
-function remember(db) { try { CacheService.getScriptCache().put('db', JSON.stringify(db), 600); } catch (e) { CacheService.getScriptCache().remove('db'); } }
+var CHUNK = 2800; // a property holds 9 KB, and one character can take 3 bytes
+
+function store(db) {
+  var props = PropertiesService.getScriptProperties(), s = JSON.stringify(db), o = {}, n = Math.ceil(s.length / CHUNK);
+  for (var i = 0; i < n; i++) o['db' + i] = s.substr(i * CHUNK, CHUNK);
+  o.dbCount = String(n);
+  var cache = CacheService.getScriptCache();
+  cache.remove('db');
+  props.setProperties(o);
+  try { cache.put('db', s, 21600); } catch (e) { /* too big for the cache: load() reads the properties instead */ }
+}
+
+function load() {
+  var cache = CacheService.getScriptCache(), hit = cache.get('db');
+  if (hit) return JSON.parse(hit);
+  var all = PropertiesService.getScriptProperties().getProperties(), s = '';
+  if (!all.dbCount) return fromSheet();
+  for (var i = 0; i < Number(all.dbCount); i++) s += all['db' + i];
+  try { cache.put('db', s, 21600); } catch (e) {}
+  return JSON.parse(s);
+}
 
 function book() {
   var props = PropertiesService.getScriptProperties(), id = props.getProperty('sheet');
@@ -88,9 +120,9 @@ function folder() {
 function pack(o) { return Utilities.base64Encode(JSON.stringify(o), Utilities.Charset.UTF_8); }
 function unpack(s) { return JSON.parse(Utilities.newBlob(Utilities.base64Decode(s)).getDataAsString('UTF-8')); }
 function rowsOf(db, t) { return t === 'party' ? (db.party ? [db.party] : []) : db[t]; }
-function snapshot(db) { var o = {}; Object.keys(TABS).forEach(function (t) { o[t] = JSON.stringify(rowsOf(db, t)); }); return o; }
 
-function load() {
+// Only used when nothing has been saved in the properties yet.
+function fromSheet() {
   var ss = book(), db = Engine.empty();
   Object.keys(TABS).forEach(function (t) {
     var sh = ss.getSheetByName(t), n = sh.getLastRow() - 1;
@@ -102,7 +134,7 @@ function load() {
   return db;
 }
 
-function save(db, before) {
+function save(db) {
   var ss = book();
   var person = {}, item = {};
   db.players.forEach(function (p) { person[p.id] = p; });
@@ -117,7 +149,6 @@ function save(db, before) {
   };
   Object.keys(TABS).forEach(function (t) {
     var rows = rowsOf(db, t);
-    if (JSON.stringify(rows) === before[t]) return;
     var sh = ss.getSheetByName(t), wide = TABS[t].length + 1, last = sh.getLastRow();
     if (rows.length) sh.getRange(2, 1, rows.length, wide).setValues(rows.map(function (r) {
       // The apostrophe makes Sheets treat what people type as text, never as a formula.

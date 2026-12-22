@@ -53,3 +53,10 @@ test('recipes stay secret until the reveal, and the wall works after the end', (
   assert(!g.do(1, { action: 'wallRemove', id: w.id }).ok); assert(g.do(0, { action: 'wallRemove', id: w.id }).ok); assert.equal(g.st(1).wall.length, 0);
   delete g.G.cache.db; assert.equal(g.st(1).wall.length, 0);
 });
+test('the Sheet copy can rebuild the game, and serving takes one call', () => {
+  const g = party(3); for (let i = 0; i < 3; i++) g.do(i, { action: 'draw' });
+  assert(g.do(1, { action: 'serve', name: 'é'.repeat(40), about: '', recipe: '酒'.repeat(800), photo: PIC }).ok); assert.equal(g.st(2).drinks[1].name, 'é'.repeat(40));
+  assert(!g.G.post({ action: 'sync', token: 'x' }).ok); assert(g.do(2, { action: 'sync' }).ok); assert.equal(g.G.books.B.getSheetByName('players').getLastRow(), 4);
+  const before = g.st(1); for (const k in g.G.props) if (k.startsWith('db')) delete g.G.props[k]; delete g.G.cache.db;
+  assert.deepEqual(g.st(1), before);
+});
