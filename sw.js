@@ -1,5 +1,5 @@
 // Keeps a copy of the app so it still opens when the signal drops. Always tries the network first.
-var CACHE = 'cocktails-3';
+var CACHE = 'cocktails-4';
 self.addEventListener('install', function (e) {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(['./', 'style.css', 'config.js', 'engine.js', 'app.js', 'fonts/inter.woff2', 'fonts/bricolage.woff2']); }));
