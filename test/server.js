@@ -15,7 +15,7 @@ function google() {
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ setMimeType: () => t }) },
     Utilities: { Charset: { UTF_8: 1 }, getUuid: () => crypto.randomUUID(), base64Encode: x => Buffer.from(x).toString('base64'), base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ b, getDataAsString: () => Buffer.from(b).toString('utf8'), getBytes: () => b }) },
-    DriveApp: { createFolder: () => drive, getFolderById: () => drive, getFileById: id => ({ getBlob: () => files[id] }) },
+    DriveApp: { createFolder: () => drive, getFolderById: () => drive, getFileById: id => ({ setTrashed: () => { delete files[id]; }, getBlob: () => files[id] }) },
     SpreadsheetApp: { flush() {}, openById: id => books[id], create: () => { const s = [sheet('Sheet1')]; const b = { s, getId: () => 'B', getUrl: () => 'url', getSheets: () => s, insertSheet: n => { const x = sheet(n); s.push(x); return x; }, getSheetByName: n => s.find(x => x.getName() === n) }; return books.B = b; } } };
   vm.createContext(env); vm.runInContext(fs.readFileSync(root + '/backend/Code.gs', 'utf8'), env);
   return { env, books, cache, post: o => JSON.parse(env.doPost({ postData: { contents: JSON.stringify(o) } })) };

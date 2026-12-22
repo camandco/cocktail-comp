@@ -13,7 +13,7 @@ main,section,.col{display:flex;flex-direction:column;gap:16px}main{gap:28px}
 .row{display:flex;align-items:center;gap:12px}.grow{flex:1}
 .card{background:var(--card);border-radius:20px;padding:18px;display:flex;flex-direction:column;gap:14px}
 button,.btn{font:600 16px/1.2 Inter,system-ui,sans-serif;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
-.btn{min-height:50px;padding:12px 20px;border-radius:14px;background:var(--gold);color:var(--bg);width:100%;text-align:center;display:block}
+.btn{min-height:50px;padding:12px 20px;border-radius:14px;background:var(--gold);color:var(--bg);width:100%;text-align:center;display:grid;place-items:center}
 .btn.alt{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
 .btn.hot{background:var(--pink)}.btn:active{transform:scale(.98)}
 button:disabled{opacity:.5;cursor:default}
@@ -24,7 +24,7 @@ input,textarea,select{font:16px/1.4 Inter,system-ui,sans-serif;color:var(--ink);
 textarea{resize:vertical}::placeholder{color:#9A93C4}
 input.code{text-transform:uppercase;letter-spacing:.3em;font-weight:700;font-size:22px;text-align:center}
 nav{position:fixed;inset:auto 0 0;background:#1A1740;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:5}
-nav div{max-width:504px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav div{max-width:504px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr)}
 nav button{min-height:54px;font-size:13px;color:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:12px;position:relative}
 nav button[aria-current]{color:var(--gold)}nav svg{width:24px;height:24px}
 nav i{position:absolute;top:6px;left:calc(50% + 10px);width:10px;height:10px;border-radius:9px;background:var(--pink)}
@@ -51,6 +51,14 @@ nav i{position:absolute;top:6px;left:calc(50% + 10px);width:10px;height:10px;bor
 .list{display:flex;flex-direction:column}
 .list>*{padding:12px 0;border-top:1px solid var(--line)}.list>:first-child{border-top:0}
 .pts{font:800 20px Bricolage;color:var(--gold);font-variant-numeric:tabular-nums;white-space:nowrap}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card);border-radius:14px;padding:4px}
+.seg button{min-height:44px;border-radius:11px}.seg .on{background:var(--gold);color:var(--bg)}
+.wall{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.wall button{aspect-ratio:1;background:var(--card);border-radius:8px;overflow:hidden}.wall img{width:100%;height:100%;object-fit:cover;display:block}
+.recipe{white-space:pre-line;overflow-wrap:anywhere}
+.viewer{position:fixed;inset:0;z-index:7;background:#0B0920;padding:calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.viewer .frame{flex:1;min-height:0;display:grid;place-items:center}.viewer img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px}
+.viewer .frame{position:relative}.viewer .frame img{position:absolute;inset:0;width:100%;height:100%}
 /* the hat */
 .hat{width:100%;max-width:300px;margin:0 auto;display:block}
 .hat svg{width:100%;display:block;overflow:visible}

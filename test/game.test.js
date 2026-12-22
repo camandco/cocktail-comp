@@ -29,7 +29,7 @@ test('a full game scores as the card says and survives a cold start', () => {
   delete g.G.cache.db; // forget the cache so everything is read back from the Sheet
   assert(g.do(0, { action: 'reveal', drink: g.ids[0] }).ok);
   assert.equal(g.st(2).drinks[0].ingredient, real); assert.deepEqual(g.st(0).players.map(p => p.points), [1, 3, 1]);
-  assert.equal(g.G.post({ action: 'photo', token: g.T[2], photo: g.st(2).drinks[0].photo }).data, PIC);
+  const pid = g.st(2).drinks[0].photo; assert.equal(g.do(2, { action: 'photos', ids: [pid, 'nope'] }).photos[pid], PIC);
   assert(!g.do(1, { action: 'finish' }).ok); const R = g.do(0, { action: 'finish' }).state.results;
   assert.equal(R.table[0].id, g.ids[0]); assert.equal(R.table[0].total, 8.5 + 7 + 6 + 1); assert(!g.do(1, { action: 'serve' }).ok);
   assert(g.do(0, { action: 'reset' }).ok); assert.equal(g.G.post({ action: 'peek', code: g.code }).exists, false); assert(g.do(1, { action: 'state' }).signedOut);
@@ -40,4 +40,16 @@ test('signing back in, wrong PINs, wrong codes, host tools', () => {
   assert.match(g.G.post({ ...L, pin: '0012' }).error, /Too many/); assert(!g.G.post({ action: 'join', code: 'NOPE', name: 'x', pin: '1111' }).ok); assert(!g.G.post({ action: 'create', name: 'x', pin: '1111' }).ok);
   assert(!g.do(1, { action: 'kick', id: g.ids[2] }).ok); assert(g.do(0, { action: 'kick', id: g.ids[2] }).ok); assert.equal(g.st(0).players.length, 2); delete g.G.cache.db; assert.equal(g.st(0).players.length, 2);
   assert(g.do(0, { action: 'hatAdd', name: 'Rooibos', fam: 5 }).ok); assert(!g.do(0, { action: 'hatAdd', name: 'rooibos', fam: 5 }).ok); assert(g.do(0, { action: 'hatRemove', id: 'h0' }).ok); g.do(1, { action: 'draw' }); assert(!g.do(0, { action: 'hatRemove', id: 'h1' }).ok);
+});
+test('recipes stay secret until the reveal, and the wall works after the end', () => {
+  const g = party(3); for (let i = 0; i < 3; i++) g.do(i, { action: 'draw' });
+  g.do(1, { action: 'drink', name: 'A', recipe: '50ml gin\n\n\n\nHoney', photo: PIC }); const pid = g.st(1).drinks[1].photo;
+  assert.equal(g.st(1).drinks[1].recipe, '50ml gin\n\nHoney'); assert.deepEqual(g.do(2, { action: 'photos', ids: [pid] }).photos, {});
+  g.do(1, { action: 'serve' }); assert.equal(g.st(2).drinks[1].recipe, undefined);
+  g.do(2, { action: 'vote', drink: g.ids[1], taste: 5, looks: 5, creativity: 5, guess: 'h1' }); g.do(1, { action: 'reveal', drink: g.ids[1] }); assert(g.st(2).drinks[1].recipe);
+  g.do(0, { action: 'finish' }); assert(g.do(1, { action: 'recipe', recipe: 'New' }).ok);
+  assert(g.do(2, { action: 'wallAdd', photo: PIC, thumb: PIC, caption: '=hi' }).ok); assert(!g.do(2, { action: 'wallAdd', photo: 'javascript:1', thumb: PIC }).ok);
+  delete g.G.cache.db; const w = g.st(1).wall[0]; assert.equal(w.caption, '=hi'); assert.equal(g.st(2).drinks[1].recipe, 'New');
+  assert(!g.do(1, { action: 'wallRemove', id: w.id }).ok); assert(g.do(0, { action: 'wallRemove', id: w.id }).ok); assert.equal(g.st(1).wall.length, 0);
+  delete g.G.cache.db; assert.equal(g.st(1).wall.length, 0);
 });

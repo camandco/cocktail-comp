@@ -7,10 +7,11 @@
 var TABS = {
   party: ['Party', 'Code', 'Status'],
   players: ['Name', 'Glass', 'Has drawn'],
-  drinks: ['Maker', 'Cocktail', 'About', 'Status', 'Ingredient'],
-  votes: ['Drink by', 'Voter', 'Taste', 'Looks', 'Creativity', 'Guess']
+  drinks: ['Maker', 'Cocktail', 'About', 'Recipe', 'Status', 'Ingredient'],
+  votes: ['Drink by', 'Voter', 'Taste', 'Looks', 'Creativity', 'Guess'],
+  wall: ['Added by', 'Caption', 'Photo']
 };
-var READS = { state: 1, peek: 1, photo: 1 };
+var READS = { state: 1, peek: 1, photos: 1 };
 
 function doGet() { return reply({ ok: true, message: 'The cocktail comp backend is running.' }); }
 
@@ -57,6 +58,7 @@ var ctx = {
     var bytes = Utilities.base64Decode(dataUrl.split(',')[1]);
     return folder().createFile(Utilities.newBlob(bytes, 'image/jpeg', who + '.jpg')).getId();
   },
+  removePhoto: function (id) { DriveApp.getFileById(id).setTrashed(true); },
   loadPhoto: function (id) { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(id).getBlob().getBytes()); }
 };
 
@@ -109,8 +111,9 @@ function save(db, before) {
   var show = {
     party: function (p) { return [p.name, p.code, p.phase]; },
     players: function (p) { return [p.name, p.glass, p.ingredient ? 'yes' : 'no']; },
-    drinks: function (d) { return [name(d.id), d.name, d.about, d.status, d.status === 'revealed' ? item[person[d.id].ingredient] : 'secret']; },
-    votes: function (v) { return [name(v.drink), name(v.by), v.taste, v.looks, v.creativity, item[v.guess]]; }
+    drinks: function (d) { return [name(d.id), d.name, d.about, d.status === 'revealed' ? d.recipe : d.recipe ? 'secret' : '', d.status, d.status === 'revealed' ? item[person[d.id].ingredient] : 'secret']; },
+    votes: function (v) { return [name(v.drink), name(v.by), v.taste, v.looks, v.creativity, item[v.guess]]; },
+    wall: function (w) { return [name(w.by), w.caption, 'https://drive.google.com/file/d/' + w.photo]; }
   };
   Object.keys(TABS).forEach(function (t) {
     var rows = rowsOf(db, t);

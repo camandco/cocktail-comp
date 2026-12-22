@@ -10,7 +10,7 @@ var S = null;                       // latest state from the server
 var token = DEMO ? null : store.get('token');
 var code = (new URLSearchParams(location.search).get('party') || (DEMO ? '' : store.get('code')) || '').toUpperCase();
 var door = null;                    // what the sign-in screen knows
-var tab = 'bar', busy = false, dirty = false, shaking = false, fresh = false, step = -1, armed = '';
+var tab = 'bar', busy = false, dirty = false, shaking = false, fresh = false, step = -1, armed = '', album = 'photos', big = null, sending = 0;
 var F = (DEMO ? null : store.get('form')) || {}; // everything typed or picked but not yet sent
 var photos = {};
 
@@ -19,7 +19,7 @@ var demoDb;
 function demoCtx() {
   var rid = function () { return Math.random().toString(36).slice(2, 10); };
   return { id: rid, random: Math.random, now: Date.now, blocked: function () { return false; }, fail: function () {},
-    savePhoto: function (d) { var i = rid(); photos[i] = d; return i; }, loadPhoto: function (i) { return photos[i]; } };
+    savePhoto: function (d) { var i = rid(); photos[i] = d; return i; }, loadPhoto: function (i) { return photos[i]; }, removePhoto: function () {} };
 }
 function api(req) {
   req.token = token;
@@ -94,12 +94,25 @@ function btn(label, a, cls, extra) { return '<button class="btn ' + (cls || '') 
 function sure(label, ask, a, extra) { var k = a + (extra || ''); return armed === k ? btn(ask, a, 'hot', extra) : btn(label, 'arm', 'alt', 'data-k="' + esc(k) + '"'); }
 function photo(d) {
   if (!d.photo) return '<div class="nophoto">' + glass(P(d.id), 110) + '</div>';
-  if (photos[d.photo]) return '<img class="photo" alt="' + esc(d.name || 'Cocktail') + '" src="' + photos[d.photo] + '">';
-  if (photos[d.photo] === undefined) {
-    photos[d.photo] = null;
-    api({ action: 'photo', photo: d.photo }).then(function (r) { photos[d.photo] = r.data; draw(); }).catch(function () { setTimeout(function () { delete photos[d.photo]; }, 8000); });
-  }
-  return '<div class="nophoto soft sm">Loading photo...</div>';
+  return pic(d.photo, 'photo', d.name || 'Cocktail') || '<div class="nophoto soft sm">Loading photo...</div>';
+}
+// Photos come from the backend in batches, and are kept on the phone so they only download once.
+var want = [], fetching = false;
+function pic(id, cls, alt) {
+  if (photos[id]) return '<img class="' + cls + '" alt="' + esc(alt) + '" src="' + photos[id] + '">';
+  if (photos[id] === undefined) { photos[id] = null; want.push(id); setTimeout(fetchPhotos, 30); }
+  return '';
+}
+function shelfOf() { return !DEMO && window.caches ? caches.open('cc-photos') : Promise.reject(); }
+function keep(id, data) { photos[id] = data; shelfOf().then(function (c) { return c.put('photo-' + id, new Response(data)); }).catch(function () {}); }
+function fetchPhotos() {
+  if (fetching || !want.length || !token) return;
+  fetching = true; var ids = want.splice(0, 8);
+  Promise.all(ids.map(function (id) { return shelfOf().then(function (c) { return c.match('photo-' + id); }).then(function (r) { return r && r.text(); }).then(function (t) { if (t) photos[id] = t; }).catch(function () {}); }))
+    .then(function () { var need = ids.filter(function (id) { return !photos[id]; }); return need.length ? api({ action: 'photos', ids: need }) : { photos: {} }; })
+    .then(function (r) { Object.keys(r.photos).forEach(function (id) { keep(id, r.photos[id]); }); })
+    .catch(function () { setTimeout(function () { ids.forEach(function (id) { if (!photos[id]) delete photos[id]; }); draw(); }, 8000); })
+    .then(function () { fetching = false; draw(); fetchPhotos(); });
 }
 function clock() {
   var s = Math.floor((new Date(2027, 0, 1) - Date.now()) / 1000);
@@ -185,10 +198,11 @@ function mine() {
     '<button class="hat ' + (shaking ? 'shake' : '') + '" data-a="draw" aria-label="Draw an ingredient"' + (shaking || busy ? ' disabled' : '') + '>' + HAT + '</button>' + btn(shaking ? 'Shuffling...' : 'Draw my ingredient', 'draw', '', shaking ? 'disabled' : '') + '</main>';
   h += '<section class="mid"><h2>Your secret ingredient</h2><button class="slip ' + (fresh ? 'up' : '') + '" id="slip" aria-label="Hold to peek at your ingredient"><span id="secret">Hold to peek</span></button>' +
     (d.status === 'mixing' && !S.me.swapped ? sure('Swap it (one chance)', 'Sure? You can&#39;t get it back', 'swap') : '') + '</section>';
-  if (d.status !== 'mixing') return h + '<section>' + (d.status === 'live' ? '<h2>Your drink is on the bar</h2><p class="soft">See who has voted on the Bar tab.</p>' + btn('Go to the bar', 'tab', '', 'data-v="bar"') : '<h2>Your cocktail</h2>' + revealed(d)) + '</section></main>';
+  if (d.status !== 'mixing') return h + '<section>' + (d.status === 'live' ? '<h2>Your drink is on the bar</h2><p class="soft">See who has voted on the Bar tab.</p>' + btn('Go to the bar', 'tab', '', 'data-v="bar"') : '<h2>Your cocktail</h2>' + revealed(d) + '<form class="card" data-f="recipe"><label>Recipe<textarea name="recipe" rows="5" maxlength="800">' + esc(F.recipe == null ? d.recipe : F.recipe) + '</textarea></label><button class="btn"' + (busy ? ' disabled' : '') + '>Save to the recipe book</button></form>') + '</section></main>';
   var name = F.name2 == null ? d.name : F.name2, about = F.about == null ? d.about : F.about;
   return h + '<form class="card" data-f="drink"><h2>Your cocktail</h2><label>Name<input name="name2" maxlength="40" autocomplete="off" placeholder="The Midnight Naartjie" value="' + esc(name) + '"></label>' +
     '<label>Description (no spoilers)<textarea name="about" rows="2" maxlength="160" placeholder="What is the story?">' + esc(about) + '</textarea></label>' +
+    '<label>Recipe<textarea name="recipe" rows="4" maxlength="800" placeholder="50ml gin&#10;A squeeze of lemon&#10;Shake with ice">' + esc(F.recipe == null ? d.recipe : F.recipe) + '</textarea></label><p class="soft sm">Your recipe stays hidden until the reveal. You can add it later too.</p>' +
     '<div class="lab">Photo' + (F.photo ? '<img class="photo" alt="Your cocktail" src="' + F.photo + '">' : d.photo ? photo(d) : '') +
     '<label class="btn alt" style="display:grid;place-items:center" for="file">' + (F.photo || d.photo ? 'Change photo' : 'Add a photo') + '</label><input class="hide" type="file" id="file" accept="image/*"></div>' +
     '<button class="btn alt"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving...' : 'Save for later') + '</button>' + btn(busy ? 'One moment...' : 'Serve it now', 'serve', '', 'type="button"') + '<p class="soft sm">Pour everyone a taster before you tap Serve.</p></form></main>';
@@ -218,6 +232,27 @@ function scores() {
   if (host) h += S.drinks.some(function (d) { return d.status === 'revealed'; }) ? '<section class="card"><h3>Ready for the big moment?</h3><p class="soft">' + (left ? left + (left > 1 ? ' people have' : ' person has') + ' not served yet.' : 'Every drink is in.') + '</p>' + sure('Crown the winner', 'Tap again to open the votes', 'finish') + '</section>' : '';
   return h + '</main>';
 }
+function albumTab() {
+  var h = '<main><h1>The album</h1><div class="seg">' + [['photos', 'Photo wall'], ['recipes', 'Recipe book']].map(function (t) { return '<button data-a="album" data-v="' + t[0] + '" aria-pressed="' + (album === t[0]) + '" class="' + (album === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  if (album === 'photos') {
+    var W = S.wall.slice().reverse();
+    h += '<section><label class="btn" for="wall">' + (sending ? 'Adding ' + sending + (sending > 1 ? ' photos...' : ' photo...') : 'Add photos') + '</label><input class="hide" type="file" id="wall" accept="image/*" multiple' + (sending ? ' disabled' : '') + '>' +
+      (W.length ? '<div class="wall">' + W.map(function (w) { return '<button data-a="open" data-v="' + w.id + '" aria-label="Open photo by ' + esc(P(w.by).name) + '">' + pic(w.thumb, '', w.caption || 'Photo by ' + P(w.by).name) + '</button>'; }).join('') + '</div>' : '<p class="soft">No photos yet. Everyone can add as many as they like, all night.</p>') + '</section>';
+  } else {
+    var R = S.drinks.filter(function (d) { return d.status === 'revealed'; });
+    h += R.length ? R.map(function (d) {
+      return '<article class="card">' + photo(d) + '<div><h2>' + esc(d.name) + '</h2><p class="soft">by ' + esc(P(d.id).name) + '. Secret ingredient: ' + esc(ing(d.ingredient)) + '</p></div>' +
+        (d.recipe ? '<p class="recipe">' + esc(d.recipe) + '</p>' : '<p class="soft">' + (d.id === S.me.id ? 'You have not added your recipe yet.' : 'No recipe yet. Give ' + esc(P(d.id).name) + ' a nudge.') + '</p>') +
+        (d.id === S.me.id ? btn(d.recipe ? 'Edit my recipe' : 'Add my recipe', 'tab', 'alt', 'data-v="mine"') : '') + '</article>'; }).join('') : '<p class="soft">Recipes land here after each drink is revealed.</p>';
+  }
+  return h + '</main>';
+}
+function viewer() {
+  var w = by(S.wall, big); if (!w) { big = null; return ''; }
+  var full = pic(w.photo, '', w.caption || 'Photo') || pic(w.thumb, '', w.caption || 'Photo'), own = w.by === S.me.id || S.party.host === S.me.id;
+  return '<div class="viewer" role="dialog" aria-modal="true" aria-label="Photo"><div class="frame">' + full + '</div><p><b>' + esc(P(w.by).name) + '</b>' + (w.caption ? ' ' + esc(w.caption) : '') + '</p>' + (S.wall.length > 1 ? '<div class="row">' + btn('Newer', 'step', 'alt', 'data-v="1"') + btn('Older', 'step', 'alt', 'data-v="-1"') + '</div>' : '') +
+    '<div class="row">' + (DEMO ? '' : btn('Save', 'save', 'alt')) + (own ? sure('Delete', 'Sure?', 'wallRemove', 'data-v="' + w.id + '"') : '') + btn('Close', 'close') + '</div></div>';
+}
 function party() {
   var host = S.party.host === S.me.id, drawn = S.players.some(function (p) { return p.drawn; });
   var h = '<main><h1>The party</h1><section class="card"><div class="row"><span class="grow">Party code</span><span class="big gold" style="font-size:30px;letter-spacing:.12em">' + esc(S.party.code) + '</span></div>' + btn('Share the invite', 'share') + '<p class="soft sm">' + installHow() + '</p></section>' +
@@ -246,10 +281,11 @@ function draw(force) {
   if (DEMO && S) h += '<div class="demo"><span><b>Demo.</b> Nothing is saved and the friends are made up. Switch players to see each side.</span><select id="as" aria-label="Play as">' + S.players.map(function (p) { return '<option value="' + p.id + '"' + (p.id === S.me.id ? ' selected' : '') + '>Playing as ' + esc(p.name) + '</option>'; }).join('') + '</select></div>';
   if (!S) h += token ? '<main class="boot">Opening the bar...</main>' : signIn();
   else {
-    h += { bar: bar, mine: mine, scores: scores, party: party }[tab]();
+    h += { bar: bar, mine: mine, scores: scores, album: albumTab, party: party }[tab]();
     var L = S.drinks.filter(function (d) { return d.status === 'live'; })[0], dot = L && L.id !== S.me.id && !L.mine;
-    h += '<nav aria-label="Main"><div>' + [['bar', 'Bar', 'M4 5h16l-8 9zM12 14v6M8 20h8'], ['mine', 'My cocktail', 'M6 4h12l-1.500 16h-9zM6.600 10h10.800M14 4l2-3'], ['scores', 'Scores', 'M5 20V11h4v9M10 20V5h4v15M15 20v-6h4v6M3 20h18'], ['party', 'Party', 'M9 11a3.500 3.500 0 1 0 0-7a3.500 3.500 0 0 0 0 7M2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2.200.8 3.500 2.700 3.500 5.500']].map(function (t) {
+    h += '<nav aria-label="Main"><div>' + [['bar', 'Bar', 'M4 5h16l-8 9zM12 14v6M8 20h8'], ['mine', 'My drink', 'M6 4h12l-1.500 16h-9zM6.600 10h10.800M14 4l2-3'], ['scores', 'Scores', 'M5 20V11h4v9M10 20V5h4v15M15 20v-6h4v6M3 20h18'], ['album', 'Album', 'M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M15 8.500h.01'], ['party', 'Party', 'M9 11a3.500 3.500 0 1 0 0-7a3.500 3.500 0 0 0 0 7M2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2.200.8 3.500 2.700 3.500 5.500']].map(function (t) {
       return '<button data-a="tab" data-v="' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + icon(t[2]) + t[1] + (t[0] === 'bar' && dot ? '<i></i>' : '') + '</button>'; }).join('') + '</div></nav>';
+    if (big) h += viewer();
   }
   $('#app').innerHTML = h; fresh = false;
   if (name) { var e = $('[name="' + name + '"]'); if (e) { e.focus({ preventScroll: true }); try { e.setSelectionRange(at, at); } catch (x) {} } }
@@ -257,10 +293,10 @@ function draw(force) {
 }
 
 /* ---------- actions ---------- */
-function go(t) { tab = t; armed = ''; draw(true); scrollTo(0, 0); }
+function go(t) { tab = t; big = null; armed = ''; draw(true); scrollTo(0, 0); }
 function saveDrink(then) {
   var d = D(S.me.id);
-  act({ action: 'drink', name: F.name2 == null ? d.name : F.name2, about: F.about == null ? d.about : F.about, photo: F.photo || '' }, function () { delete F.name2; delete F.about; delete F.photo; saveForm(); if (then) setTimeout(then, 0); else toast('Saved'); });
+  act({ action: 'drink', name: F.name2 == null ? d.name : F.name2, about: F.about == null ? d.about : F.about, recipe: F.recipe == null ? d.recipe : F.recipe, photo: F.photo || '' }, function () { delete F.recipe; delete F.name2; delete F.about; delete F.photo; saveForm(); if (then) setTimeout(then, 0); else toast('Saved'); });
 }
 var A = {
   tab: function (e) { go(e.v); }, retry: function () { door = null; draw(true); knock(); },
@@ -279,6 +315,16 @@ var A = {
   reveal: function (e) { act({ action: 'reveal', drink: e.v }, function () { party_(); }); },
   finish: function () { act({ action: 'finish' }); }, reopen: function () { act({ action: 'reopen' }); }, reset: function () { act({ action: 'reset' }, function () { tab = 'bar'; }); },
   kick: function (e) { act({ action: 'kick', id: e.v }); }, hatRemove: function (e) { act({ action: 'hatRemove', id: e.v }); },
+  album: function (e) { album = e.v; draw(true); }, open: function (e) { big = e.v; draw(true); }, close: function () { big = null; draw(true); },
+  step: function (e) { var i = S.wall.map(function (w) { return w.id; }).indexOf(big), n = S.wall.length; big = S.wall[(i + Number(e.v) + n) % n].id; draw(true); },
+  wallRemove: function (e) { act({ action: 'wallRemove', id: e.v }, function () { big = null; toast('Photo removed'); }); },
+  save: function () {
+    var w = by(S.wall, big), data = photos[w.photo]; if (!data) return toast('Still loading, one moment.');
+    var raw = atob(data.split(',')[1]), u = new Uint8Array(raw.length); for (var i = 0; i < raw.length; i++) u[i] = raw.charCodeAt(i);
+    var file = new File([u], 'cocktail-comp-' + w.id + '.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file] }).catch(function () {});
+    var l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click();
+  },
   replay: function () { step = 0; runFinale(); draw(true); scrollTo(0, 0); }, out: function () { signOut(); draw(true); },
   share: function () {
     var url = location.origin + location.pathname + '?party=' + S.party.code, msg = 'You are in for the New Year\'s Eve cocktail comp. Join here and draw your secret ingredient:';
@@ -293,6 +339,7 @@ var SEND = {
   join: function () { act({ action: 'join', code: code, name: F.name, pin: F.pin, glass: F.glass }, function () { F = {}; tab = 'mine'; }); },
   create: function () { act({ action: 'create', name: F.name, pin: F.pin, glass: F.glass }, function () { F = {}; tab = 'party'; }); },
   drink: function () { saveDrink(); },
+  recipe: function () { var d = D(S.me.id); act({ action: 'recipe', recipe: F.recipe == null ? d.recipe : F.recipe }, function () { delete F.recipe; saveForm(); toast('Recipe saved'); }); },
   hatAdd: function () { act({ action: 'hatAdd', name: F.item, fam: F.fam || 0 }, function () { F.item = ''; toast('Added to the hat'); }); }
 };
 document.addEventListener('click', function (ev) {
@@ -304,18 +351,29 @@ document.addEventListener('input', function (ev) { if (ev.target.name) { F[ev.ta
 document.addEventListener('focusout', function () { setTimeout(function () { if (dirty) draw(); }, 250); });
 document.addEventListener('change', function (ev) {
   if (ev.target.id === 'as') { token = by(demoDb.players, ev.target.value).token; F = {}; api({ action: 'state' }).then(function (r) { take(r); draw(true); }); }
-  if (ev.target.id === 'file' && ev.target.files[0]) shrink(ev.target.files[0]);
+  if (ev.target.id === 'file' && ev.target.files[0]) shrink(ev.target.files[0], 1100).then(function (d) { F.photo = d; draw(true); }, function (e) { toast(e.message); });
+  if (ev.target.id === 'wall' && ev.target.files.length) addWall([].slice.call(ev.target.files));
 });
-function shrink(file) {
-  var url = URL.createObjectURL(file), im = new Image();
-  im.onload = function () {
-    var k = Math.min(1, 1100 / Math.max(im.width, im.height)), c = document.createElement('canvas');
-    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-    F.photo = c.toDataURL('image/jpeg', .8); draw(true);
-  };
-  im.onerror = function () { toast('That photo could not be opened. Try another one.'); };
-  im.src = url;
+function shrink(file, max) {
+  return new Promise(function (ok, no) {
+    var url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () {
+      var k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', .8));
+    };
+    im.onerror = function () { no(new Error('That photo could not be opened. Try another one.')); };
+    im.src = url;
+  });
+}
+// Sends one photo at a time, so a weak signal loses at most one.
+function addWall(files) {
+  sending = files.length; draw(true); var failed = 0, why = '';
+  files.reduce(function (p, f) {
+    return p.then(function () { return Promise.all([shrink(f, 1500), shrink(f, 360)]); })
+      .then(function (d) { return api({ action: 'wallAdd', photo: d[0], thumb: d[1] }).then(function (r) { var w = r.state.wall[r.state.wall.length - 1]; keep(w.photo, d[0]); keep(w.thumb, d[1]); take(r); }); })
+      .catch(function (e) { failed++; why = e.message; if (e.signedOut) signOut(); }).then(function () { sending--; draw(true); });
+  }, Promise.resolve()).then(function () { toast(failed ? failed + ' not added. ' + why : 'Added to the wall'); });
 }
 // Hold the slip to see your ingredient, let go to hide it.
 function peek(on) { var s = $('#secret'); if (s && S) { s.className = on ? 'big' : ''; s.textContent = on ? ing(S.me.ingredient) : 'Hold to peek'; } }

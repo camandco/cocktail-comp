@@ -13,9 +13,11 @@ var Engine = (function () {
   var CATS = ['taste', 'looks', 'creativity'];
   var MAX = 12;
 
-  function empty() { return { party: null, players: [], drinks: [], votes: [] }; }
+  function empty() { return { party: null, players: [], drinks: [], votes: [], wall: [] }; }
   function bad(msg, extra) { var e = new Error(msg); e.user = true; if (extra) e.extra = extra; throw e; }
   function text(v, max) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); }
+  function lines(v, max) { return String(v == null ? '' : v).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, max); }
+  function picture(v) { if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v) || v.length > 2000000) bad('That photo could not be used. Try another one.'); return v; }
   function find(a, id) { for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; return null; }
   function round1(n) { return Math.round(n * 10) / 10; }
 
@@ -31,7 +33,7 @@ var Engine = (function () {
     var p = { id: ctx.id(), token: ctx.id() + ctx.id(), name: name, pin: String(req.pin), color: color,
       glass: GLASSES.indexOf(req.glass) < 0 ? 'martini' : req.glass, ingredient: '', swapped: false };
     db.players.push(p);
-    db.drinks.push({ id: p.id, name: '', about: '', photo: '', status: 'mixing', at: 0 });
+    db.drinks.push({ id: p.id, name: '', about: '', recipe: '', photo: '', status: 'mixing', at: 0 });
     return p;
   }
 
@@ -103,6 +105,7 @@ var Engine = (function () {
         var vs = db.votes.filter(function (v) { return v.drink === d.id; });
         var o = { id: d.id, status: d.status, at: d.at, voted: vs.map(function (v) { return v.by; }) };
         if (mine || open) { o.name = d.name; o.about = d.about; o.photo = d.photo; }
+        if (mine || d.status === 'revealed') o.recipe = d.recipe;
         var my = vs.filter(function (v) { return v.by === me.id; })[0];
         if (my) o.mine = { taste: my.taste, looks: my.looks, creativity: my.creativity, guess: my.guess };
         if (d.status === 'revealed') {
@@ -111,6 +114,7 @@ var Engine = (function () {
         }
         return o;
       }),
+      wall: db.wall.map(function (w) { return { id: w.id, by: w.by, thumb: w.thumb, photo: w.photo, caption: w.caption, at: w.at }; }),
       results: done ? results(db) : null
     };
   }
@@ -150,14 +154,16 @@ var Engine = (function () {
 
     var me = P && req.token ? db.players.filter(function (p) { return p.token === req.token; })[0] : null;
     if (!me) bad('Please sign in again.', { signedOut: true });
-    if (a === 'photo') {
-      var pd = db.drinks.filter(function (d) { return d.photo && d.photo === req.photo && (d.id === me.id || d.status !== 'mixing'); })[0];
-      if (!pd) bad('Photo not found.');
-      return { ok: true, data: ctx.loadPhoto(pd.photo) };
+    if (a === 'photos') {
+      var allowed = {}, out = {};
+      db.drinks.forEach(function (d) { if (d.photo && (d.id === me.id || d.status !== 'mixing')) allowed[d.photo] = 1; });
+      db.wall.forEach(function (w) { allowed[w.thumb] = allowed[w.photo] = 1; });
+      (Array.isArray(req.ids) ? req.ids : []).slice(0, 12).forEach(function (id) { if (allowed[id] === 1) out[id] = ctx.loadPhoto(id); });
+      return { ok: true, photos: out };
     }
     var isHost = P.host === me.id, mine = find(db.drinks, me.id);
     var hostOnly = function () { if (!isHost) bad('Only the host can do that.'); };
-    if (a !== 'state' && P.phase === 'done' && a !== 'reopen' && a !== 'reset') bad('The comp is finished.');
+    if (a !== 'state' && P.phase === 'done' && ['reopen', 'reset', 'recipe', 'wallAdd', 'wallRemove'].indexOf(a) < 0) bad('The comp is finished.');
 
     switch (a) {
       case 'state': break;
@@ -171,11 +177,24 @@ var Engine = (function () {
         draw(db, me, ctx); me.swapped = true; break;
       case 'drink':
         mine.name = text(req.name, 40); mine.about = text(req.about, 160);
+        if (req.recipe != null) mine.recipe = lines(req.recipe, 800);
         if (req.photo) {
-          if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(req.photo) || req.photo.length > 1500000) bad('That photo could not be used. Try another one.');
-          mine.photo = ctx.savePhoto(req.photo, me.name);
+          mine.photo = ctx.savePhoto(picture(req.photo), me.name + ' cocktail');
         }
         break;
+      case 'recipe': mine.recipe = lines(req.recipe, 800); break;
+      case 'wallAdd':
+        if (db.wall.length >= 200) bad('The photo wall is full.');
+        picture(req.photo); picture(req.thumb);
+        db.wall.push({ id: 'w' + ctx.id(), by: me.id, caption: text(req.caption, 80), at: ctx.now(),
+          photo: ctx.savePhoto(req.photo, me.name), thumb: ctx.savePhoto(req.thumb, me.name + ' small') });
+        break;
+      case 'wallRemove':
+        var w = find(db.wall, req.id);
+        if (!w) bad('That photo is already gone.');
+        if (w.by !== me.id && !isHost) bad('Only the person who added it or the host can remove it.');
+        db.wall = db.wall.filter(function (x) { return x !== w; });
+        ctx.removePhoto(w.photo); ctx.removePhoto(w.thumb); break;
       case 'serve':
         if (!me.ingredient) bad('Draw your ingredient first.');
         if (!mine.name) bad('Give your cocktail a name first.');
@@ -230,7 +249,7 @@ var Engine = (function () {
       case 'reopen': hostOnly(); P.phase = 'open'; break;
       case 'reset':
         hostOnly();
-        db.party = null; db.players = []; db.drinks = []; db.votes = [];
+        db.party = null; db.players = []; db.drinks = []; db.votes = []; db.wall = [];
         return { ok: true, signedOut: true };
       default: bad('Unknown action.');
     }
